@@ -50,6 +50,10 @@ STATE = {"status": "loading", "error": None, "model": None, "tok": None, "vector
 
 def _load():
     try:
+        import torch
+        # The fast engine runs in this process; keep it from oversubscribing the cores the
+        # exact-engine workers use.
+        torch.set_num_threads(int(os.environ.get("LIS_FAST_THREADS", "16")))
         seed_everything()
         z = np.load(STATE_PATH)
         STATE["vectors"] = {l: z[f"v_{l}"] for l in TARGET_LAYERS}
@@ -104,6 +108,20 @@ def _score(full_code, cwe, completion):
 def health():
     return {"live": True, "status": STATE["status"], "error": STATE["error"],
             "layers": TARGET_LAYERS, "workers": WORKERS}
+
+
+class BatchRequest(BaseModel):
+    jobs: list[GenerateRequest] = Field(min_length=1, max_length=16)
+
+
+@app.post("/api/batch")
+async def batch(req: BatchRequest):
+    """Several generations in one request, run concurrently on the worker pool.
+
+    Browsers keep only ~6 connections per site open, so a live sweep sends batches to keep
+    every exact-engine worker busy.
+    """
+    return await asyncio.gather(*(generate(j) for j in req.jobs))
 
 
 @app.post("/api/generate")
