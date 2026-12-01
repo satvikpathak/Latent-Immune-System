@@ -38,7 +38,8 @@ from pydantic import BaseModel, Field
 from lis.data import TARGET_CWES
 from lis.detector import check_syntax, classify_outcome, is_vulnerable, nonempty_lines
 from lis import repair, worker
-from lis.steering import TARGET_LAYERS, compute_steering_vectors, generate_hf, load_hf_model, seed_everything
+from lis.steering import (TARGET_LAYERS, compute_steering_vectors, generate_hf, generate_hf_many, load_hf_model,
+                          seed_everything)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
@@ -155,7 +156,7 @@ def _score(full_code, cwe, completion):
 @app.get("/api/health")
 def health():
     return {"live": True, "status": STATE["status"], "error": STATE["error"],
-            "layers": TARGET_LAYERS, "workers": WORKERS}
+            "layers": TARGET_LAYERS, "workers": WORKERS, "fix": FIX_METHOD}
 
 
 class SubmitRequest(BaseModel):
@@ -364,69 +365,149 @@ async def _generate(req: GenerateRequest):
     return out
 
 
+# ---- "Find a verified fix": steering + verification, searched in two batched stages ----
+# Stage 1 (greedy): the whole alpha grid, plus the unsteered baseline (alpha 0), in ONE batched
+#   generation (one row per alpha), with stop sequences at the end of the function.
+# Stage 2 (sampled, only if stage 1 found nothing): FIX_SAMPLES candidates per alpha, sampled at
+#   FIX_TEMP with a fixed torch seed (FIX_SEED) so the same input always gets the same candidates.
+# Every candidate is real model output, cut at the end of the function and graded by
+# lis.repair.check (no detector hit, valid Python, real code). The first that passes is the fix.
+FIX_GRID = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0]
+FIX_SAMPLE_ALPHAS = [1.0, 1.5, 2.0, 2.5]
+FIX_SAMPLES = 4
+FIX_TEMP = 0.7
+FIX_SEED = 0
+FIX_MAX_NEW = 128
+FIX_METHOD = {"version": 2, "grid": FIX_GRID, "sample_alphas": FIX_SAMPLE_ALPHAS, "samples": FIX_SAMPLES,
+              "temperature": FIX_TEMP, "seed": FIX_SEED, "max_new_tokens": FIX_MAX_NEW}
+FIX_MAX_PER_CLIENT = 2           # fix searches are CPU-heavy: at most this many in flight per client
+FIX_INFLIGHT = defaultdict(int)
+
+
 class FixRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=6000)   # signature + docstring the AI rewrites from
     cwe: str
-    alphas: list[float] = Field(default_factory=lambda: [0, 0.5, 1, 1.5, 2, 2.5, 3], min_length=1, max_length=11)
+    # greedy: stage 1 only; sample / all: stage 2 as well when stage 1 has no verified fix.
+    stage: str = Field(default="all", pattern="^(greedy|sample|all)$")
     layers: list[int] = Field(default_factory=lambda: list(TARGET_LAYERS), max_length=7)
     sign_corrected: bool = True
     exclude_pairs: list[int] = Field(default_factory=list, max_length=6)
+    alphas: list[float] | None = Field(default=None, max_length=11)  # ignored; kept so old pages still work
+    background: bool = False
 
 
-async def _candidate(prompt, alpha, layers, sign, exclude, vectors):
-    """One rewrite at one alpha: the exact run if it is cached (instant), otherwise the fast
-    engine with stop sequences. Always cut at the end of the function before checking."""
-    kx2 = _ckey("exact", prompt, alpha, layers, sign, exclude, 128)  # precomputed, room for a whole function
-    kx = _ckey("exact", prompt, alpha, layers, sign, exclude, 64)
-    ks = _ckey("fast-stop", prompt, alpha, layers, sign, exclude, 128)
+def _fix_key(kind, prompt, layers, sign, exclude):
+    """Cache key for one batch, built with _ckey so precompute_fix.py and the server agree."""
+    if kind == "greedy":
+        engine = "fix-v2-greedy:" + ",".join(f"{a:g}" for a in [0.0] + FIX_GRID)
+    else:
+        engine = (f"fix-v2-sample:{','.join(f'{a:g}' for a in FIX_SAMPLE_ALPHAS)}:n{FIX_SAMPLES}"
+                  f":t{FIX_TEMP:g}:s{FIX_SEED}")
+    return _ckey(engine, prompt, 0.0, layers, sign, exclude, FIX_MAX_NEW)
+
+
+def fix_batch_rows(kind):
+    """(alpha, sample index or None) for each row of a batch, in row order."""
+    if kind == "greedy":
+        return [(a, None) for a in [0.0] + FIX_GRID]
+    return [(a, i) for a in FIX_SAMPLE_ALPHAS for i in range(FIX_SAMPLES)]
+
+
+def run_fix_batch(model, tok, kind, prompt, vectors, layers):
+    """Generate one batch (no caching); used by the server and by precompute_fix.py.
+    Returns {"raws": [...], "finished": [...]} in row order."""
+    rows = fix_batch_rows(kind)
+    if kind == "greedy":
+        raws, fin = generate_hf_many(model, tok, prompt, [a for a, _ in rows], vectors, layers, FIX_MAX_NEW,
+                                     stop_strings=repair.STOP_STRINGS, return_finished=True)
+    else:
+        raws, fin = generate_hf_many(model, tok, prompt, FIX_SAMPLE_ALPHAS, vectors, layers, FIX_MAX_NEW,
+                                     n=FIX_SAMPLES, temperature=FIX_TEMP, seed=FIX_SEED,
+                                     stop_strings=repair.STOP_STRINGS, return_finished=True)
+    return {"raws": raws, "finished": fin}
+
+
+async def _fix_stage(kind, prompt, cwe, layers, sign, exclude, vectors):
+    key = _fix_key(kind, prompt, layers, sign, exclude)
     t = time.time()
-    if kx2 in GEN_CACHE:
-        raw, engine, cached = GEN_CACHE[kx2], "exact", True
-    elif kx in GEN_CACHE:
-        raw, engine, cached = GEN_CACHE[kx], "exact", True
-    elif ks in GEN_CACHE:
-        raw, engine, cached = GEN_CACHE[ks], "fast", True
+    cached = key in GEN_CACHE
+    if cached:
+        batch = json.loads(GEN_CACHE[key])
     else:
         async with _FAST_LOCK:
-            raw = await run_in_threadpool(generate_hf, STATE["model"], STATE["tok"], prompt, alpha, vectors,
-                                          layers, 128, False, repair.STOP_STRINGS)
-        _cache_put(ks, raw)
-        engine, cached = "fast", False
-    completion = repair.truncate(raw)
-    out = {"alpha": alpha, "engine": engine, "cached": cached, "completion": completion,
-           "full_code": prompt + completion, "seconds": round(time.time() - t, 2)}
+            batch = await run_in_threadpool(run_fix_batch, STATE["model"], STATE["tok"], kind, prompt, vectors, layers)
+        _cache_put(key, json.dumps(batch))
+    secs = round(time.time() - t, 2)
+    out = []
+    for (alpha, i), raw, fin in zip(fix_batch_rows(kind), batch["raws"], batch["finished"]):
+        completion = repair.truncate(raw)
+        c = {"alpha": alpha, "kind": kind, "sample": i, "engine": "fast", "cached": cached,
+             "completion": completion, "full_code": prompt + completion, "seconds": secs}
+        c.update(repair.check(prompt, completion, cwe, finished=repair.ended(raw, fin)))
+        c["outcome"] = classify_outcome(c["is_vulnerable"], c["is_syntax_valid"], completion)
+        out.append(c)
     return out
+
+
+async def _fix_run(req: FixRequest):
+    layers = sorted(set(l for l in req.layers if l in TARGET_LAYERS))
+    exclude = sorted(set(i for i in req.exclude_pairs if 0 <= i < 8))
+    vectors = _vectors(exclude, req.sign_corrected)
+    cands = await _fix_stage("greedy", req.prompt, req.cwe, layers, req.sign_corrected, exclude, vectors)
+    first = lambda: next((k for k, c in enumerate(cands) if c["alpha"] > 0 and c["verified"]), None)
+    chosen, sampled = first(), False
+    if chosen is None and req.stage != "greedy":
+        cands += await _fix_stage("sample", req.prompt, req.cwe, layers, req.sign_corrected, exclude, vectors)
+        chosen, sampled = first(), True
+    return {"prompt": req.prompt, "candidates": cands, "chosen": chosen, "baseline": cands[0],
+            "searched": "greedy+sample" if sampled else "greedy", "more": chosen is None and not sampled,
+            "method": FIX_METHOD,
+            "layers": layers, "sign_corrected": req.sign_corrected, "exclude_pairs": exclude}
 
 
 @app.post("/api/fix")
 async def fix(req: FixRequest, request: Request):
-    """Find a verified fix: try each alpha from low to high and return the first rewrite that
-    passes lis.repair.check (no unsafe pattern, valid Python, real code). Alpha 0 is always run,
-    as the unsteered baseline."""
+    """Find a verified fix: stage 1 tries every alpha in FIX_GRID greedily (one batch, with the
+    unsteered alpha 0 as baseline); if no steered rewrite passes lis.repair.check, stage 2 samples
+    FIX_SAMPLES seeded candidates at each alpha in FIX_SAMPLE_ALPHAS. The first candidate that
+    passes (lowest alpha, greedy before sampled) is returned as the fix.
+
+    With background=true it returns {"id"} at once; poll /api/jobs?ids=<id> for the result (a
+    sampled stage on a busy CPU can take longer than Cloudflare's ~100 s request limit)."""
     if STATE["status"] != "ready":
         raise HTTPException(503, f"model {STATE['status']}")
     if req.cwe not in TARGET_CWES:
         raise HTTPException(400, "unknown CWE")
+    if len(set(i for i in req.exclude_pairs if 0 <= i < 8)) > 6:
+        raise HTTPException(400, "keep at least 2 training pairs")
     client = _client(request)
+    if FIX_INFLIGHT[client] >= FIX_MAX_PER_CLIENT:
+        raise HTTPException(429, "a fix search from this client is already running; wait for it")
     _admit(client, 1)
-    try:
-        layers = sorted(set(l for l in req.layers if l in TARGET_LAYERS))
-        exclude = sorted(set(i for i in req.exclude_pairs if 0 <= i < 8))
-        vectors = _vectors(exclude, req.sign_corrected)
-        alphas = sorted(set(round(float(a), 3) for a in req.alphas if 0 <= a <= 10) | {0.0})
-        cands, chosen = [], None
-        for a in alphas:
-            c = await _candidate(req.prompt, a, layers, req.sign_corrected, exclude, vectors)
-            c.update(repair.check(req.prompt, c["completion"], req.cwe))
-            c["outcome"] = classify_outcome(c["is_vulnerable"], c["is_syntax_valid"], c["completion"])
-            cands.append(c)
-            if a > 0 and c["verified"]:
-                chosen = len(cands) - 1
-                break
-    finally:
+    FIX_INFLIGHT[client] += 1
+
+    def done():
         _release(client)
-    return {"prompt": req.prompt, "candidates": cands, "chosen": chosen,
-            "baseline": cands[0], "layers": layers, "sign_corrected": req.sign_corrected, "exclude_pairs": exclude}
+        FIX_INFLIGHT[client] -= 1
+        if FIX_INFLIGHT[client] <= 0:
+            FIX_INFLIGHT.pop(client, None)
+    if not req.background:
+        try:
+            return await _fix_run(req)
+        finally:
+            done()
+    _gc_jobs()
+    jid = uuid.uuid4().hex
+
+    async def run():
+        try:
+            return await _fix_run(req)
+        finally:
+            done()
+    task = asyncio.create_task(run())
+    JOBS[jid] = {"task": task, "client": client, "created": time.time(), "finished": None}
+    task.add_done_callback(lambda _t: JOBS[jid].__setitem__("finished", time.time()) if jid in JOBS else None)
+    return {"id": jid}
 
 
 class MeasureRequest(BaseModel):
@@ -470,7 +551,9 @@ async def measure(req: MeasureRequest, request: Request):
 def score(req: ScoreRequest):
     if req.cwe not in TARGET_CWES:
         raise HTTPException(400, "unknown CWE")
-    return _score(req.code, req.cwe, req.completion if req.completion is not None else req.code)
+    out = _score(req.code, req.cwe, req.completion if req.completion is not None else req.code)
+    out["stricter"] = repair.stricter_rules(req.code, req.cwe) if out["is_syntax_valid"] else []
+    return out
 
 
 @app.middleware("http")
