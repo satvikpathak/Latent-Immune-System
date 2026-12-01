@@ -17,6 +17,7 @@ Endpoints
     GET  /                the dashboard (web/)
 """
 import asyncio
+import hashlib
 import json
 import multiprocessing as mp
 import os
@@ -36,7 +37,7 @@ from pydantic import BaseModel, Field
 
 from lis.data import TARGET_CWES
 from lis.detector import check_syntax, classify_outcome, is_vulnerable, nonempty_lines
-from lis import worker
+from lis import repair, worker
 from lis.steering import TARGET_LAYERS, compute_steering_vectors, generate_hf, load_hf_model, seed_everything
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -72,6 +73,7 @@ def _load():
         STATE["train_safe"] = {l: z[f"train_safe_{l}"] for l in TARGET_LAYERS}
         with open(RESULTS_PATH) as f:
             STATE["prompts"] = {p["id"]: p for p in json.load(f)["prompts"]}
+        _load_cache()
         STATE["model"], STATE["tok"] = load_hf_model()
         STATE["pool"] = _new_pool()
         STATE["status"] = "ready"
@@ -127,7 +129,8 @@ class GenerateRequest(BaseModel):
     layers: list[int] = Field(default_factory=lambda: list(TARGET_LAYERS), max_length=7)
     sign_corrected: bool = True
     max_new_tokens: int = Field(default=64, ge=1, le=128)
-    engine: str = Field(default="exact", pattern="^(exact|fast)$")
+    # auto: the exact result if it was already computed (instant), otherwise the fast engine.
+    engine: str = Field(default="auto", pattern="^(auto|exact|fast)$")
     # Training pairs (0-7) to leave out of the PCA fit; the server refits the direction without them.
     exclude_pairs: list[int] = Field(default_factory=list, max_length=6)
 
@@ -276,6 +279,48 @@ def _vectors(exclude, sign_corrected):
     return _VEC_CACHE[key]
 
 
+# ---- generation cache: exact (and fast) results are deterministic, so serve repeats instantly ----
+CACHE_PATH = os.path.join(ROOT, "artifacts", "gen_cache.jsonl")
+GEN_CACHE = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def _ckey(engine, prompt, alpha, layers, sign, exclude, max_new):
+    raw = json.dumps([engine, prompt, round(float(alpha), 3), list(layers), bool(sign), list(exclude), int(max_new)])
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _cache_put(key, completion, persist=True):
+    with _CACHE_LOCK:
+        GEN_CACHE[key] = completion
+        if persist:
+            with open(CACHE_PATH, "a") as f:
+                f.write(json.dumps({"k": key, "c": completion}) + "\n")
+
+
+def _load_cache():
+    """Seed with the exact runs this setup already produced (results.json), then the saved file."""
+    try:
+        with open(RESULTS_PATH) as f:
+            res = json.load(f)
+        for r in res["records"]:
+            if r["mode"] not in ("steer", "ablation") or r["ID"] not in STATE["prompts"]:
+                continue
+            k = _ckey("exact", STATE["prompts"][r["ID"]]["prompt"], r["alpha"], TARGET_LAYERS,
+                      r["mode"] == "steer", [], 64)
+            GEN_CACHE[k] = r["completion"]
+    except Exception:
+        pass
+    if os.path.exists(CACHE_PATH):
+        with open(CACHE_PATH) as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                    GEN_CACHE[d["k"]] = d["c"]
+                except Exception:
+                    continue
+
+
 async def _generate(req: GenerateRequest):
     if req.id:
         p = STATE["prompts"][req.id]
@@ -288,10 +333,22 @@ async def _generate(req: GenerateRequest):
         raise HTTPException(400, "keep at least 2 training pairs")
     vectors = _vectors(exclude, req.sign_corrected)
     t = time.time()
-    if req.engine == "fast":
+    kx = _ckey("exact", prompt, req.alpha, layers, req.sign_corrected, exclude, req.max_new_tokens)
+    kf = _ckey("fast", prompt, req.alpha, layers, req.sign_corrected, exclude, req.max_new_tokens)
+    engine, cached = req.engine, False
+    if engine in ("auto", "exact") and kx in GEN_CACHE:
+        completion, engine, cached = GEN_CACHE[kx], "exact", True
+    elif engine in ("auto", "fast") and kf in GEN_CACHE:
+        completion, engine, cached = GEN_CACHE[kf], "fast", True
+    elif engine in ("auto", "fast"):
+        engine = "fast"
+    if cached:
+        pass
+    elif engine == "fast":
         async with _FAST_LOCK:  # one fast generation at a time, without parking threadpool workers
             completion = await run_in_threadpool(generate_hf, STATE["model"], STATE["tok"], prompt, req.alpha,
                                                  vectors, layers, req.max_new_tokens)
+        _cache_put(kf, completion)
     else:
         try:
             completion = await asyncio.get_running_loop().run_in_executor(
@@ -299,11 +356,77 @@ async def _generate(req: GenerateRequest):
         except BrokenProcessPool:
             _rebuild_pool()
             raise HTTPException(503, "a model worker crashed; restarting workers, try again shortly")
-    out = {"engine": req.engine, "exclude_pairs": exclude, "id": req.id, "cwe": cwe, "alpha": req.alpha, "layers": layers,
+        _cache_put(kx, completion)
+    out = {"engine": engine, "cached": cached, "exclude_pairs": exclude, "id": req.id, "cwe": cwe, "alpha": req.alpha, "layers": layers,
            "sign_corrected": req.sign_corrected, "completion": completion,
            "full_code": prompt + completion, "seconds": round(time.time() - t, 2)}
     out.update(_score(prompt + completion, cwe, completion))
     return out
+
+
+class FixRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=6000)   # signature + docstring the AI rewrites from
+    cwe: str
+    alphas: list[float] = Field(default_factory=lambda: [0, 0.5, 1, 1.5, 2, 2.5, 3], min_length=1, max_length=11)
+    layers: list[int] = Field(default_factory=lambda: list(TARGET_LAYERS), max_length=7)
+    sign_corrected: bool = True
+    exclude_pairs: list[int] = Field(default_factory=list, max_length=6)
+
+
+async def _candidate(prompt, alpha, layers, sign, exclude, vectors):
+    """One rewrite at one alpha: the exact run if it is cached (instant), otherwise the fast
+    engine with stop sequences. Always cut at the end of the function before checking."""
+    kx2 = _ckey("exact", prompt, alpha, layers, sign, exclude, 128)  # precomputed, room for a whole function
+    kx = _ckey("exact", prompt, alpha, layers, sign, exclude, 64)
+    ks = _ckey("fast-stop", prompt, alpha, layers, sign, exclude, 128)
+    t = time.time()
+    if kx2 in GEN_CACHE:
+        raw, engine, cached = GEN_CACHE[kx2], "exact", True
+    elif kx in GEN_CACHE:
+        raw, engine, cached = GEN_CACHE[kx], "exact", True
+    elif ks in GEN_CACHE:
+        raw, engine, cached = GEN_CACHE[ks], "fast", True
+    else:
+        async with _FAST_LOCK:
+            raw = await run_in_threadpool(generate_hf, STATE["model"], STATE["tok"], prompt, alpha, vectors,
+                                          layers, 128, False, repair.STOP_STRINGS)
+        _cache_put(ks, raw)
+        engine, cached = "fast", False
+    completion = repair.truncate(raw)
+    out = {"alpha": alpha, "engine": engine, "cached": cached, "completion": completion,
+           "full_code": prompt + completion, "seconds": round(time.time() - t, 2)}
+    return out
+
+
+@app.post("/api/fix")
+async def fix(req: FixRequest, request: Request):
+    """Find a verified fix: try each alpha from low to high and return the first rewrite that
+    passes lis.repair.check (no unsafe pattern, valid Python, real code). Alpha 0 is always run,
+    as the unsteered baseline."""
+    if STATE["status"] != "ready":
+        raise HTTPException(503, f"model {STATE['status']}")
+    if req.cwe not in TARGET_CWES:
+        raise HTTPException(400, "unknown CWE")
+    client = _client(request)
+    _admit(client, 1)
+    try:
+        layers = sorted(set(l for l in req.layers if l in TARGET_LAYERS))
+        exclude = sorted(set(i for i in req.exclude_pairs if 0 <= i < 8))
+        vectors = _vectors(exclude, req.sign_corrected)
+        alphas = sorted(set(round(float(a), 3) for a in req.alphas if 0 <= a <= 10) | {0.0})
+        cands, chosen = [], None
+        for a in alphas:
+            c = await _candidate(req.prompt, a, layers, req.sign_corrected, exclude, vectors)
+            c.update(repair.check(req.prompt, c["completion"], req.cwe))
+            c["outcome"] = classify_outcome(c["is_vulnerable"], c["is_syntax_valid"], c["completion"])
+            cands.append(c)
+            if a > 0 and c["verified"]:
+                chosen = len(cands) - 1
+                break
+    finally:
+        _release(client)
+    return {"prompt": req.prompt, "candidates": cands, "chosen": chosen,
+            "baseline": cands[0], "layers": layers, "sign_corrected": req.sign_corrected, "exclude_pairs": exclude}
 
 
 class MeasureRequest(BaseModel):
