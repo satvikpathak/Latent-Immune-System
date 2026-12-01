@@ -128,8 +128,12 @@ def stricter_rules(full_code, cwe):
                             and isinstance(kw.value.value, str) and kw.value.value:
                         reasons.add(f"hard-coded {kw.arg}")
         elif cwe == "CWE-798" and isinstance(n, ast.Compare):
-            names = [x for x in [n.left] + n.comparators if isinstance(x, (ast.Name, ast.Attribute, ast.Subscript))]
-            consts = [x for x in [n.left] + n.comparators if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value]
+            sides = [n.left] + n.comparators
+            names = [x for x in sides if isinstance(x, (ast.Name, ast.Attribute, ast.Subscript))]
+            const = lambda x: isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value
+            # a literal, or a name only ever assigned literals (expected = "123456"; pw == expected)
+            consts = [x for x in sides if const(x) or (isinstance(x, ast.Name) and x.id in assigned
+                                                       and all(const(v) for v in assigned[x.id]))]
             if consts and any(_SECRET.search(ast.unparse(x)) for x in names):
                 reasons.add("compares a secret to a hard-coded string")
         elif cwe == "CWE-798" and isinstance(n, ast.Assign):
