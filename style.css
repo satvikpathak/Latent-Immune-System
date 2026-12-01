@@ -224,13 +224,13 @@ body:not(.live) .live-only { display: none !important; }
 @keyframes flow { from { transform: translateX(0); } to { transform: translateX(520px); } }
 
 /* floating objects (pure CSS, no assets) */
-.float-obj { position: absolute; z-index: 1; border-radius: 50%; pointer-events: none; filter: blur(.3px); }
-.fo-1 { width: 220px; height: 220px; right: -60px; top: 180px; background: radial-gradient(circle at 32% 28%, #fff 0 8%, #d9dce1 22%, #8d939b 52%, #2b2e33 78%, #0e0f11 100%);
-  box-shadow: inset -18px -24px 40px rgba(0,0,0,.35), 0 40px 60px -30px rgba(0,0,0,.35); animation: bob 9s ease-in-out infinite; opacity: .9; }
-.fo-2 { width: 120px; height: 120px; left: -30px; top: 520px; background: radial-gradient(circle at 35% 30%, #fff 0 10%, #e3e6ea 30%, #9aa0a8 60%, #3a3e44 100%);
-  box-shadow: inset -10px -14px 26px rgba(0,0,0,.3); animation: bob 11s ease-in-out infinite reverse; opacity: .85; }
-@keyframes bob { 0%,100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-22px) rotate(8deg); } }
-@media (max-width: 760px) { .fo-1 { width: 96px; height: 96px; right: -34px; top: 28px; opacity: .55; } .fo-2 { display: none; } }
+.float-obj { position: absolute; z-index: 1; pointer-events: none; }
+.float-obj canvas, .obj-scene canvas { width: 100%; height: 100%; display: block; }
+.fo-1 { width: 300px; height: 300px; right: -40px; top: 120px; }
+.fo-2 { width: 220px; height: 220px; left: -40px; top: 470px; }
+@media (max-width: 1100px) { .fo-1 { width: 260px; height: 260px; right: -90px; } .fo-2 { width: 160px; height: 160px; left: -60px; } }
+@media (max-width: 760px) { .fo-1 { width: 150px; height: 150px; right: -48px; top: 18px; opacity: .8; } .fo-2 { display: none; } }
+.obj-scene { width: 200px; height: 200px; margin: 0 auto; }
 
 /* dot grid + how it works */
 .dots { background-image: radial-gradient(var(--dot) 1.1px, transparent 1.2px); background-size: 26px 26px; }
@@ -269,7 +269,9 @@ body:not(.live) .live-only { display: none !important; }
 
 /* blur reveal */
 .reveal { opacity: 0; filter: blur(14px); transform: translateY(26px); transition: opacity 1s var(--ease), filter 1s var(--ease), transform 1s var(--ease); }
-.reveal.in { opacity: 1; filter: blur(0); transform: none; }
+.reveal.in { opacity: 1; filter: none; transform: none; }
+/* After the reveal, drop the transition so no filter/transform lingers on 3D content. */
+.reveal.done { transition: none; }
 @media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; filter: none; transform: none; transition: none; } .cube, .float-obj, .flow { animation: none; } }
 
 /* Novelty */
@@ -357,3 +359,101 @@ button.pill-btn { font-family: "Funnel Display", sans-serif; }
   .calc-tbl td, .calc-tbl th { padding: 6px 6px; }
   .tour-title { font-size: 28px; }
 }
+
+/* hero stream motion */
+.inj { transition: transform .55s var(--ease), opacity .4s; }
+.hb { transition: width .6s var(--ease); }
+.hf { transition: y .4s var(--ease); }
+#heroAlpha { height: 30px; }
+
+/* walkthrough helpers */
+.dial-bar { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: center; font-size: 13.5px; color: var(--text-2); padding: 10px 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); margin-bottom: 14px; }
+.dial-bar b { color: var(--text); font-family: "JetBrains Mono", monospace; font-weight: 500; }
+.linkbtn { margin-left: auto; background: none; border: 0; color: var(--text); text-decoration: underline; font: 500 13.5px "Funnel Display", sans-serif; cursor: pointer; padding: 0; }
+@media (max-width: 640px) { .dial-bar { border-radius: 16px; } .linkbtn { margin-left: 0; } }
+.plain, .trythis { border-radius: 16px; padding: 14px 16px; margin: 0 0 14px; font-size: 15.5px; line-height: 1.55; }
+.plain { background: color-mix(in srgb, var(--valid) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--valid) 30%, var(--border)); }
+.trythis { background: var(--surface-2); border: 1px dashed var(--border); margin-top: 6px; }
+.trythis ul { margin: 6px 0 0; padding-left: 18px; }
+.trythis li { margin: 4px 0; font-size: 14.5px; }
+.plain-tag { display: block; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; font-weight: 700; color: var(--text-2); margin-bottom: 4px; }
+.note { font-size: 14px; color: var(--warn); background: var(--warn-bg); border-radius: 12px; padding: 10px 14px; margin: 0 0 10px; }
+.big-toggle { padding: 10px 0 12px; font-weight: 600; }
+.fix-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+@media (max-width: 1100px) { .fix-grid { grid-template-columns: 1fr; } }
+.meter { margin: 0 0 8px; }
+.meter-top { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-2); }
+.meter-bar { position: relative; height: 10px; border-radius: 5px; margin: 5px 0 3px; background: linear-gradient(90deg, var(--good), #d6b30a, var(--vuln)); }
+.meter-bar i { position: absolute; top: -4px; width: 4px; height: 18px; border-radius: 2px; background: var(--text); transform: translateX(-2px); transition: left .6s var(--ease); box-shadow: 0 0 0 2px var(--surface); }
+.meter-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+#fxCode, #tvCustom { min-height: 160px; }
+
+.strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 1100px) { .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .strip { grid-template-columns: 1fr; } }
+.strip-card { min-width: 0; border: 1px solid var(--border); border-radius: 14px; padding: 8px; background: var(--surface); }
+.strip-code { font-size: 10.5px; max-height: 170px; }
+
+/* direction-aware cube cards */
+.cube-card { position: relative; perspective: 900px; min-height: 150px; cursor: default; --d: 75px; --dr: 420ms; --tf: cubic-bezier(.2,.7,.2,1); }
+.cube-card .w { position: absolute; inset: 0; transform-style: preserve-3d; transform-origin: 50% 50% calc(var(--d) * -1); will-change: transform;
+  animation: var(--dr) var(--tf) 0ms 1 normal forwards paused; }
+.cube-card .f, .cube-card .b { position: absolute; inset: 0; border-radius: 18px; padding: 16px 18px; backface-visibility: hidden; overflow: hidden; }
+.cube-card .f { background: var(--surface); border: 1px solid var(--border); transform: translate3d(0,0,0); }
+.cube-card .b { background: var(--text); color: var(--bg); transform: translate3d(0,0,-1px); display: flex; align-items: center; font-size: 14px; line-height: 1.5; }
+.cube-card .b b { color: inherit; }
+.cube-card.in-top .b, .cube-card.out-top .b { transform-origin: 0% 100%; transform: translate3d(0,-100%,0) rotate3d(1,0,0,90deg); }
+.cube-card.in-right .b, .cube-card.out-right .b { transform-origin: 0% 0%; transform: translate3d(100%,0,0) rotate3d(0,1,0,90deg); }
+.cube-card.in-bottom .b, .cube-card.out-bottom .b { transform-origin: 0% 0%; transform: translate3d(0,100%,0) rotate3d(-1,0,0,90deg); }
+.cube-card.in-left .b, .cube-card.out-left .b { transform-origin: 100% 0%; transform: translate3d(-100%,0,0) rotate3d(0,-1,0,90deg); }
+.cube-card.in-top .w { animation-name: cin-top; animation-play-state: running; }
+.cube-card.in-right .w { animation-name: cin-right; animation-play-state: running; }
+.cube-card.in-bottom .w { animation-name: cin-bottom; animation-play-state: running; }
+.cube-card.in-left .w { animation-name: cin-left; animation-play-state: running; }
+.cube-card.out-top .w { animation-name: cout-top; animation-play-state: running; }
+.cube-card.out-right .w { animation-name: cout-right; animation-play-state: running; }
+.cube-card.out-bottom .w { animation-name: cout-bottom; animation-play-state: running; }
+.cube-card.out-left .w { animation-name: cout-left; animation-play-state: running; }
+@keyframes cin-top { from { transform: rotate3d(0,0,0,0deg); } to { transform: rotate3d(-1,0,0,90deg); } }
+@keyframes cout-top { from { transform: rotate3d(-1,0,0,90deg); } to { transform: rotate3d(0,0,0,0deg); } }
+@keyframes cin-right { from { transform: rotate3d(0,0,0,0deg); } to { transform: rotate3d(0,-1,0,90deg); } }
+@keyframes cout-right { from { transform: rotate3d(0,-1,0,90deg); } to { transform: rotate3d(0,0,0,0deg); } }
+@keyframes cin-bottom { from { transform: rotate3d(0,0,0,0deg); } to { transform: rotate3d(1,0,0,90deg); } }
+@keyframes cout-bottom { from { transform: rotate3d(1,0,0,90deg); } to { transform: rotate3d(0,0,0,0deg); } }
+@keyframes cin-left { from { transform: rotate3d(0,0,0,0deg); } to { transform: rotate3d(0,1,0,90deg); } }
+@keyframes cout-left { from { transform: rotate3d(0,1,0,90deg); } to { transform: rotate3d(0,0,0,0deg); } }
+@media (prefers-reduced-motion: reduce) { .cube-card .w { animation-duration: 1ms; } }
+.cube-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.nov-grid .cube-card { min-height: 190px; }
+.hero-stats .cube-card { min-height: 112px; text-align: left; }
+.hero-stats .cube-card .f { background: var(--surface); }
+.cube-card .hs { border: 0; padding: 0; background: none; border-radius: 0; }
+.cube-card .nov-k, .cube-card .k { font: 500 22px/1.1 "JetBrains Mono", monospace; color: var(--text); }
+.nov-grid .cube-card .f b { display: block; margin: 8px 0 4px; font-size: 15px; }
+.nov-grid .cube-card .f p { margin: 0; font-size: 13px; color: var(--text-2); }
+.hero-stats .cube-card { min-height: 128px; }
+.hero-stats .cube-card .b { font-size: 12.5px; padding: 12px 14px; }
+
+/* test bench ring */
+.bench { padding: 70px 0 30px; text-align: center; overflow: hidden; }
+.bench p { color: var(--text-2); font-size: 17px; max-width: 600px; margin: 0 auto; }
+.ring-stage { position: relative; height: 480px; margin-top: 10px; }
+.ring-wrap { position: absolute; left: 50%; top: 50%; width: 300px; height: 360px; transform: translate(-50%, -50%); perspective: 2000px; }
+#ring { position: absolute; inset: 0; transform-style: preserve-3d; }
+.rcard { position: absolute; inset: 0; transform-style: preserve-3d; border-radius: 20px; padding: 16px; text-align: left; display: flex; flex-direction: column; gap: 10px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--text) 9%, var(--surface)), var(--surface) 60%); border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+  box-shadow: 0 30px 60px -30px rgba(0,0,0,.6); user-select: none; transition: border-color .3s, box-shadow .3s; }
+.rcard.front { border-color: color-mix(in srgb, var(--text) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent), 0 40px 80px -30px rgba(0,0,0,.7); }
+.rc-code { font-size: 11px !important; }
+.rc-top { display: flex; flex-direction: column; gap: 2px; }
+.rc-cwe { font: 600 12px "JetBrains Mono", monospace; color: var(--muted); letter-spacing: .04em; }
+.rc-name { font-size: 20px; line-height: 1.15; letter-spacing: -.01em; }
+.rc-code { flex: 1; margin: 0; background: var(--code-bg); color: var(--code-text); border-radius: 12px; padding: 10px; font-size: 10.5px; line-height: 1.5; overflow: hidden; white-space: pre; }
+.rc-out { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text-2); }
+.rc-out b { font-size: 12px; padding: 2px 8px; border-radius: 999px; margin-left: 4px; }
+.rc-id { font: 11px "JetBrains Mono", monospace; color: var(--muted); }
+.ring-vignette { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to left, var(--bg) 4%, transparent 26%, transparent 74%, var(--bg) 96%); }
+#ringDrag { position: absolute; inset: 0; cursor: grab; touch-action: pan-y; }
+#ringDrag:active { cursor: grabbing; }
+.ring-ctrls { display: flex; gap: 10px; justify-content: center; margin-top: 4px; }
+@media (max-width: 640px) { .ring-stage { height: 400px; } .ring-wrap { width: 240px; height: 300px; } }
