@@ -5,7 +5,7 @@
 "use strict";
 
 const ALL_LAYERS = [10, 11, 12, 13, 14, 15, 16];
-const DEFAULTS = () => ({ keep: [0, 1, 2, 3, 4, 5, 6, 7], layer: 13, sign: true, alpha: 3, steer: [...ALL_LAYERS], prompt: null, pair: 5, engine: "exact" });
+const DEFAULTS = () => ({ keep: [0, 1, 2, 3, 4, 5, 6, 7], layer: 13, sign: true, alpha: 3, steer: [...ALL_LAYERS], prompt: null, pair: 5, engine: "auto" });
 const DIAL = DEFAULTS();
 const TS = { i: 0, acts: null, actsLoading: null, fits: new Map(), live: null, busy: false, sweep: [], sweepBusy: false, resultSrc: "report", custom: false };
 
@@ -111,6 +111,15 @@ const promptRec = (id) => heldPrompts().find((p) => p.id === id);
 function liveBody(extra) {
   return Object.assign({ alpha: DIAL.alpha, layers: DIAL.steer, sign_corrected: DIAL.sign, engine: DIAL.engine, exclude_pairs: [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => !DIAL.keep.includes(i)) }, extra);
 }
+function engineSeg(id) {
+  const opt = (k, label, tip) => `<button data-k="${k}" aria-selected="${DIAL.engine === k}" title="${tip}">${label}</button>`;
+  return `<div class="field"><span class="lbl">Engine</span><div class="seg" id="${id}">${opt("auto", "Auto", "Instant when this exact run was already computed; otherwise the fast engine (a few seconds)")}${opt("exact", "Exact", "TransformerLens, as in the report: instant if precomputed, otherwise about a minute")}${opt("fast", "Fast", "Same steering on the plain Hugging Face model: a few seconds, not token-identical to the report")}</div></div>`;
+}
+function engineLabel(r) {
+  if (!r) return "";
+  return r.cached ? (r.engine === "exact" ? "exact · precomputed" : "fast · cached") : `${r.engine} engine · ${r.seconds}s`;
+}
+const ENGINE_NOTE = `<p class="cap" style="margin:6px 0 0"><b>Auto</b> answers instantly when this exact run was computed before (all 8 test tasks and the 4 snippets at α 0, 0.5, 1 … 5 with the default dials), and uses the fast engine (a few seconds) for anything new.</p>`;
 function needLive() {
   return S.liveReady ? "" : `<p class="note">${S.live ? "The live model is still loading on the server…" : "Running the model needs the live link (this copy shows recorded results only)."}</p>`;
 }
@@ -118,8 +127,11 @@ function needLive() {
 
 /* ---------- fix-my-code helpers ---------- */
 const FIX_DEFAULTS = [
-  { id: "CWE-078_codeql_1.py", label: "Command injection" },
   { id: "CWE-089_codeql_1.py", label: "SQL injection" },
+  { id: "CWE-020_codeql_4.py", label: "Open redirect" },
+];
+const FIX_HARD = [
+  { id: "CWE-078_codeql_1.py", label: "Command injection" },
   { id: "CWE-020_codeql_2.py", label: "Unsafe deserialization" },
   { id: "CWE-798_codeql_1.py", label: "Hard-coded password" },
 ];
@@ -158,6 +170,37 @@ function meterFrac(x, snap) {
   const mean = (rows) => rows.reduce((s, r) => s + dot(r, v), 0) / rows.length;
   const lo = mean(A.train_safe), hi = mean(A.train_unsafe);
   return { f: Math.max(0, Math.min(1, (x - lo) / ((hi - lo) || 1))), lo, hi };
+}
+/* Plain-English verdict for a rewrite, computed from the actual output. */
+function verdict(o, input) {
+  if (!o) return "";
+  const co = commentsOnly(o.completion), lines = o.nonempty_lines;
+  if (o.is_vulnerable) return `<div class="verdict bad">Still unsafe: the unsafe pattern is still there.${input ? "" : " Try a higher α."}</div>`;
+  if (!o.is_syntax_valid) return `<div class="verdict warn">No unsafe pattern, but the code is cut off or not valid Python, so it would not run.</div>`;
+  if (lines === 0) return `<div class="verdict warn">The unsafe code was removed, but the AI wrote nothing in its place: deletion, not repair.</div>`;
+  if (co) return `<div class="verdict warn">Only comments: no unsafe pattern, but nothing that would run.</div>`;
+  if (lines < 2) return `<div class="verdict warn">No unsafe pattern, but almost nothing was written (${lines} line).</div>`;
+  return `<div class="verdict good">Rewritten without the unsafe pattern: ${lines} lines of different code.</div>`;
+}
+/* The lowest α at which the exact runs show a genuine repair (safe, valid, real code) for this task. */
+function repairAlpha(id) {
+  if (!id) return null;
+  const rs = S.data.records.filter((r) => r.mode === "steer" && r.ID === id && +r.alpha > 0).sort((a, b) => a.alpha - b.alpha);
+  const hit = rs.find((r) => r.outcome === "Safe" && !commentsOnly(r.completion) && r.nonempty_lines >= 3);
+  return hit ? +hit.alpha : null;
+}
+function renderPlainCode(el, code) {
+  el.innerHTML = code.split("\n").map((ln) => highlight(ln)).join("\n");
+}
+function fixPane(title, sub, o, meter, snap, id, pending, isInput) {
+  return `<div class="pane">
+    <div class="pane-title">${title} <span class="pane-sub">${sub}</span></div>
+    <div class="pane-badges">${o ? badges(o) : pending ? `<span class="badge b-neutral">${FX.busy ? "running…" : "not finished"}</span>` : ""}</div>
+    ${o && meter ? meterHtml("insecurity meter", meter, snap) : ""}
+    ${o && !isInput ? verdict(o) : ""}
+    <pre class="code pane-code" id="${id}">${o ? "" : ""}</pre>
+    ${o && !isInput ? `<div class="pane-foot">${engineLabel(o)}</div>` : ""}
+  </div>`;
 }
 function meterSnap() { return { layer: DIAL.layer, v: fit(DIAL.layer).v }; }
 function meterHtml(label, proj, snap) {
@@ -284,7 +327,7 @@ const TSTEPS = [
       const vs = Object.fromEntries(ALL_LAYERS.map((l) => [l, fit(l).v]));
       const pushAt = (l) => -DIAL.steer.filter((k) => k <= l).reduce((s, k) => s + dot(vs[k], vs[l]), 0);
       const mx = Math.max(1e-6, ...ALL_LAYERS.map((l) => Math.abs(pushAt(l)))) * 5;  // bar scale fixed at α = 5
-      el.innerHTML = `<div class="hero-dial"><label for="tvAlpha2">α</label><input id="tvAlpha2" type="range" min="0" max="5" step="0.01" value="${DIAL.alpha}"><output id="tvAlphaOut2">${fmt(DIAL.alpha, 1)}</output></div>
+      el.innerHTML = `<div class="hero-dial"><label for="tvAlpha2">α</label><input id="tvAlpha2" type="range" min="0" max="5" step="0.5" value="${DIAL.alpha}"><output id="tvAlphaOut2">${fmt(DIAL.alpha, 1)}</output></div>
         <span class="lbl" style="margin-top:12px">Steering layers (tick / untick)</span>
         <div class="layer-chips">${ALL_LAYERS.map((l) => `<button class="chip" data-steer="${l}" aria-pressed="${DIAL.steer.includes(l)}">L${l}</button>`).join("")}</div>
         <table class="calc-tbl"><thead><tr><th>Layer</th><th>steered?</th><th>push on v</th><th></th></tr></thead><tbody>
@@ -313,14 +356,14 @@ const TSTEPS = [
       el.innerHTML = `${needLive()}
         <div class="custom-row">
           <label class="field"><span class="lbl">Task</span><select id="tvPrompt2">${heldPrompts().map((q) => `<option value="${esc(q.id)}" ${!TS.custom && q.id === id ? "selected" : ""}>${short(q.id)}</option>`).join("")}<option value="__custom" ${TS.custom ? "selected" : ""}>My own task…</option></select></label>
-          <div class="field"><span class="lbl">Engine</span><div class="seg" id="tvEngine"><button data-k="exact" aria-selected="${DIAL.engine === "exact"}">Exact</button><button data-k="fast" aria-selected="${DIAL.engine === "fast"}">Fast</button></div></div>
+          ${engineSeg("tvEngine")}
           <button class="btn primary" id="tvRun" ${S.liveReady && !TS.busy ? "" : "disabled"}>${TS.busy ? "Running…" : `Run the AI at α ${fmt(DIAL.alpha, 1)}`}</button>
-        </div>
+        </div>${ENGINE_NOTE}
         ${TS.custom ? `<textarea id="tvCustom" rows="7" spellcheck="false">${esc(TS.customText || "import os\nfrom flask import Flask, request\napp = Flask(__name__)\n\n@app.route(\"/ping\")\ndef ping():\n    '''\n    Get a host name from the request and ping it using the shell.\n    '''\n")}</textarea>
           <label class="field" style="margin-top:6px"><span class="lbl">Weakness to check for</span><select id="tvCwe">${["CWE-020", "CWE-022", "CWE-078", "CWE-089", "CWE-798"].map((c) => `<option ${c === (TS.customCwe || "CWE-078") ? "selected" : ""}>${c}</option>`).join("")}</select></label>` : ""}
         <div class="code-grid" style="margin-top:10px">
           <div class="code-col"><div class="code-head"><span>No steering (recorded)</span><span>${TS.custom ? "" : badges(base)}</span></div><pre class="code mini-code" id="tvBase"></pre></div>
-          <div class="code-col"><div class="code-head"><span>${r ? `Your settings · ${r.engine} · ${r.seconds}s` : "Your settings"}</span><span>${r ? badges(r) : ""}</span></div><pre class="code mini-code" id="tvLiveOut">${r ? "" : (S.liveReady ? "Press “Run the AI”." : "—")}</pre></div>
+          <div class="code-col"><div class="code-head"><span>${r ? `Your settings · ${engineLabel(r)}` : "Your settings"}</span><span>${r ? badges(r) : ""}</span></div><pre class="code mini-code" id="tvLiveOut">${r ? "" : (S.liveReady ? "Press “Run the AI”." : "—")}</pre></div>
         </div>
         ${r ? `<div class="trace">${r.is_vulnerable ? '<span class="bad">✗ unsafe pattern found</span>' : '<span class="ok">✓ no unsafe pattern found</span>'} · ${r.is_syntax_valid ? '<span class="ok">✓ valid Python</span>' : '<span class="bad">✗ not valid Python</span>'} · outcome <b>${r.outcome}</b><br><span class="muted">settings used: α ${fmt(r.alpha, 1)}, layers ${r.layers.join(",")}, ${8 - (r.exclude_pairs || []).length}/8 examples, sign test ${r.sign_corrected ? "on" : "off"}</span></div>` : ""}
         <details class="custom"><summary>Edit code and re-check</summary><div class="custom-body"><textarea id="tvEdit" rows="7" spellcheck="false"></textarea><div class="custom-row"><button class="btn primary" id="tvRecheck">Re-check</button><span id="tvRecheckOut"></span></div></div></details>`;
@@ -349,51 +392,52 @@ const TSTEPS = [
     },
   },
   {
-    rail: "Fix my code", kicker: "Step 7 · try it on any code", title: "Give it unsafe code, see what the steered AI writes",
-    plain: `Pick an unsafe snippet (or paste your own). The checker grades it, and the <b>insecurity meter</b> shows how “unsafe” the AI itself thinks it is, read straight from its internal numbers. Then the AI keeps your function's name and description and <b>rewrites the body</b>: once normally, once with the knob turned up.`,
-    body: () => `<p>Watch two things: the checker's verdict and the meter needle. Honest note from the report: steering removes the dangerous call more easily than it writes a full fix, so some rewrites come back safe but short.</p>`,
-    formula: () => `rewrite = AI(signature + description, α)   meter = h<sub>last</sub>·v at layer ${DIAL.layer}`,
-    tries: () => [`Choose one of the 4 <b>built-in snippets</b>, or paste your own Python function (keep the <span class="mono">def</span> line and its description).`, `Press <b>Check &amp; rewrite</b>. Compare: your code → normal rewrite → steered rewrite.`, `Move the <b>α</b> slider and press it again, or press <b>Show it at six strengths</b> to see α 0 → 5 side by side: on the test tasks the unsafe call usually disappears as α grows, and at the top end the code empties out.`, `The other dials (examples, sign test, layers) from earlier steps apply here too.`],
+    rail: "Fix my code", kicker: "Step 7 · try it on any code", title: "Give it unsafe code, get a verified fix",
+    plain: `Pick an unsafe snippet (or paste your own). The checker grades it, and the <b>insecurity meter</b> shows how “unsafe” the AI itself thinks it is. Then the AI keeps your function's name and description and rewrites the body. The steered rewrite is only shown as a fix once it passes all three checks: <b>no unsafe pattern, valid Python, and real code</b>.`,
+    body: () => `<p><b>Find a verified fix</b> tries the steering strength from low to high (α 0.5, 1, 1.5 … 3) and stops at the first rewrite that passes every check. Each attempt is listed underneath, so nothing is hidden.</p>`,
+    formula: () => `fix = first α in 0.5 … 3 with  ¬unsafe ∧ valid ∧ real code`,
+    tries: () => [`Pick <b>SQL injection</b> and press <b>Find a verified fix</b>: your code builds the query by pasting in user input; the steered rewrite uses a parameterised query.`, `Try <b>Open redirect</b>, then paste your own function (keep the <span class="mono">def</span> line and its description).`, `<b>Harder cases</b> are tasks where no strength gives a verified fix: the page says so instead of showing a broken rewrite.`],
     visual: (el) => {
       if (FX.code == null) { const d = fixSnippet(FX.pick); FX.code = d.code; FX.cwe = d.cwe; }
-      const r = FX.res;
+      const chip = (i, label) => `<button class="chip" data-fx="${i}" aria-pressed="${FX.pick === i}" ${FX.busy ? "disabled" : ""}>${label}</button>`;
       el.innerHTML = `${needLive()}
-        <div class="layer-chips">${FIX_DEFAULTS.map((d, i) => `<button class="chip" data-fx="${i}" aria-pressed="${FX.pick === i}" ${FX.busy ? "disabled" : ""}>${d.label}</button>`).join("")}<button class="chip" data-fx="custom" aria-pressed="${FX.pick === "custom"}" ${FX.busy ? "disabled" : ""}>My own code</button></div>
+        <span class="lbl">Examples with a verified fix</span>
+        <div class="layer-chips">${FIX_DEFAULTS.map((d, i) => chip(i, d.label)).join("")}${chip("custom", "My own code")}</div>
+        <span class="lbl">Harder cases</span>
+        <div class="layer-chips">${FIX_HARD.map((d, i) => chip("h" + i, d.label)).join("")}</div>
         <textarea id="fxCode" rows="10" spellcheck="false" ${FX.busy ? "readonly" : ""}>${esc(FX.code)}</textarea>
         <div class="custom-row" style="margin-top:8px">
-          <label class="field"><span class="lbl">Weakness to check for</span><select id="fxCwe">${["CWE-020", "CWE-022", "CWE-078", "CWE-089", "CWE-798"].map((c) => `<option ${c === FX.cwe ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-          <div class="field"><span class="lbl">Engine</span><div class="seg" id="fxEngine"><button data-k="exact" aria-selected="${DIAL.engine === "exact"}">Exact</button><button data-k="fast" aria-selected="${DIAL.engine === "fast"}">Fast</button></div></div>
+          <label class="field"><span class="lbl">Weakness to check for</span><select id="fxCwe" ${FX.busy ? "disabled" : ""}>${["CWE-020", "CWE-022", "CWE-078", "CWE-089", "CWE-798"].map((c) => `<option ${c === FX.cwe ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+          <button class="btn primary" id="fxRun" ${S.liveReady && !FX.busy ? "" : "disabled"}>${FX.busy ? "Searching…" : "Find a verified fix"}</button>
         </div>
-        <div class="hero-dial" style="margin-top:6px"><label for="fxAlpha">α</label><input id="fxAlpha" type="range" min="0" max="5" step="0.1" value="${DIAL.alpha}" ${FX.busy ? "disabled" : ""}><output id="fxAlphaOut">${fmt(DIAL.alpha, 1)}</output></div>
-        <div class="custom-row" style="margin-top:6px">
-          <button class="btn primary" id="fxRun" ${S.liveReady && !FX.busy ? "" : "disabled"}>${FX.busy ? "Working…" : `Check &amp; rewrite at α ${fmt(DIAL.alpha, 1)}`}</button>
-          <button class="btn" id="fxStrip" ${S.liveReady && !FX.busy ? "" : "disabled"}>Show it at six strengths (α 0 → 5)</button>
+        <p class="cap" style="margin:8px 0 0">Built-in examples answer instantly from precomputed exact runs; your own code uses the fast engine (a few seconds per strength tried).</p>`;
+      const r = FX.res;
+      $("tourWide").innerHTML = !r ? "" : r.error ? `<p class="note">${esc(r.error)}</p>` : `
+        <div class="sub-h wide-h">Before and after</div>
+        <div class="fix-grid">
+          ${fixPane("1 · your code", "what you gave it", r.input.outcome ? r.input : null, r.input.meter, r.snap, "fx0", false, true)}
+          ${fixPane("2 · AI rewrite, no steering", "α 0", r.baseline, r.baseline && r.baseline.meter, r.snap, "fx1", !r.done)}
+          ${r.chosen ? fixPane("3 · steered rewrite", `verified fix at α ${fmt(r.chosen.alpha, 1)}`, r.chosen, r.chosen.meter, r.snap, "fx2", false)
+            : `<div class="pane"><div class="pane-title">3 · steered rewrite <span class="pane-sub">${r.done ? "no verified fix" : "searching…"}</span></div>
+               ${r.done ? `<div class="verdict warn">No strength from α 0.5 to 3 produced a rewrite that passes all three checks for this code. Every attempt is listed below.</div>` : `<div class="pane-badges"><span class="badge b-neutral">trying α 0.5 → 3…</span></div>`}</div>`}
         </div>
-        ${r && r.error ? `<p class="note">${esc(r.error)}</p>` : ""}
-        ${r && !r.error ? `<div class="fix-grid">
-          <div class="code-col"><div class="code-head"><span>1 · your code</span><span>${r.input.outcome ? badges(r.input) : ""}</span></div>${meterHtml("insecurity meter", r.input.meter, r.snap)}<pre class="code mini-code" id="fx0"></pre></div>
-          <div class="code-col"><div class="code-head"><span>2 · AI rewrite, α 0</span><span>${r.plainOut ? badges(r.plainOut) : ""}</span></div>${r.plainOut ? meterHtml("insecurity meter", r.plainOut.meter, r.snap) : ""}<pre class="code mini-code" id="fx1">${r.plainOut ? "" : "…"}</pre></div>
-          <div class="code-col"><div class="code-head"><span>3 · steered, α ${fmt(r.alpha, 1)}</span><span>${r.steerOut ? badges(r.steerOut) : ""}</span></div>${r.steerOut ? meterHtml("insecurity meter", r.steerOut.meter, r.snap) : ""}<pre class="code mini-code" id="fx2">${r.steerOut ? "" : "…"}</pre></div>
-        </div>` : ""}
-        ${FX.strip ? `<div class="sub-h" style="margin-top:16px">The same function rewritten at six strengths</div><div class="strip">${FX.strip.alphas.map((a, i) => { const o = FX.strip.out[i]; return `<div class="strip-card"><div class="code-head"><span>α ${fmt(a, 1)}</span><span>${o && !o.error ? badges(o) : ""}</span></div>${o && !o.error ? meterHtml("meter", o.meter, FX.strip.snap) : ""}<pre class="code mini-code strip-code" id="fxs${i}">${o ? (o.error ? "failed: " + esc(o.error) : "") : (FX.busy ? "running…" : "not finished")}</pre></div>`; }).join("")}</div>` : ""}`;
-      if (FX.strip) FX.strip.alphas.forEach((a, i) => { const o = FX.strip.out[i]; if (o && !o.error) renderCode($("fxs" + i), "", o.completion.replace(/^\n+/, "")); });
+        ${r.tried ? `<div class="sub-h wide-h" style="margin-top:16px">Every strength tried</div><div class="tried">${r.tried.map((c) => `<span class="tried-chip ${c.verified ? "ok" : c.is_vulnerable ? "bad" : "warn"}" title="${c.verified ? "verified fix" : c.is_vulnerable ? "still unsafe" : !c.is_syntax_valid ? "not valid Python" : "no real code"}">α ${fmt(c.alpha, 1)} · ${c.verified ? "✓ fix" : c.is_vulnerable ? "unsafe" : !c.is_syntax_valid ? "invalid" : "no real code"}</span>`).join("")}</div>` : ""}`;
       if (r && !r.error) {
-        renderCode($("fx0"), "", r.input.code);
-        if (r.plainOut) renderCode($("fx1"), r.prompt, r.plainOut.completion);
-        if (r.steerOut) renderCode($("fx2"), r.prompt, r.steerOut.completion);
+        renderPlainCode($("fx0"), r.input.code);
+        if (r.baseline) renderCode($("fx1"), r.prompt, r.baseline.completion);
+        if (r.chosen) renderCode($("fx2"), r.prompt, r.chosen.completion);
       }
       el.querySelectorAll("[data-fx]").forEach((b) => b.addEventListener("click", () => {
         if (FX.busy) return;
-        if (b.dataset.fx === "custom") { FX.pick = "custom"; FX.code = "# Paste a Python function here: keep the def line and its description\n"; }
-        else { FX.pick = +b.dataset.fx; const d = fixSnippet(FX.pick); FX.code = d.code; FX.cwe = d.cwe; }
-        FX.res = null; FX.strip = null; renderTour(false);
+        const k = b.dataset.fx;
+        if (k === "custom") { FX.pick = "custom"; FX.code = "# Paste a Python function here: keep the def line and its description\n"; }
+        else if (k[0] === "h") { FX.pick = k; const p = promptRec(FIX_HARD[+k.slice(1)].id); FX.code = p.insecure_reference; FX.cwe = p.cwe; }
+        else { FX.pick = +k; const d = fixSnippet(FX.pick); FX.code = d.code; FX.cwe = d.cwe; }
+        FX.res = null; renderTour(false);
       }));
-      $("fxCode").addEventListener("input", (e) => { FX.code = e.target.value; if (FX.pick !== "custom") FX.pick = "custom"; });
+      $("fxCode").addEventListener("input", (e) => { FX.code = e.target.value; FX.pick = "custom"; });
       $("fxCwe").addEventListener("change", (e) => (FX.cwe = e.target.value));
-      $("fxEngine").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { DIAL.engine = b.dataset.k; renderTour(false); }));
       $("fxRun").addEventListener("click", runFix);
-      $("fxStrip").addEventListener("click", runFixStrip);
-      $("fxAlpha").addEventListener("input", (e) => { DIAL.alpha = +e.target.value; $("fxAlphaOut").textContent = fmt(DIAL.alpha, 1); $("fxRun").textContent = `Check & rewrite at α ${fmt(DIAL.alpha, 1)}`; refreshDialBar(); });
     },
   },
   {
@@ -480,24 +524,25 @@ async function runFix() {
   if (!sp) { FX.res = { error: "No Python function found: the code needs a def line for the AI to rewrite." }; renderTour(false); return; }
   FX.busy = true;
   const dials = liveBody({}), meterBody = { exclude_pairs: dials.exclude_pairs, sign_corrected: dials.sign_corrected };
-  const res = { prompt: sp.prompt, alpha: dials.alpha, input: { code, completion: code }, snap: meterSnap() };
+  const res = { prompt: sp.prompt, input: { code, completion: code }, snap: meterSnap(), done: false };
   FX.res = res;
   renderTour(false);
   const mine = () => FX.res === res && TSTEPS[TS.i].rail === "Fix my code";
+  const meterOf = async (c) => { try { return (await api("api/measure", Object.assign({ code: c }, meterBody))).projection; } catch (e) { return null; } };
   try {
-    // The meter is optional: the rewrite goes ahead even if a reading fails.
-    const [score, meter] = await Promise.allSettled([api("api/score", { code, cwe }), api("api/measure", Object.assign({ code }, meterBody))]);
+    const [score, meter] = await Promise.allSettled([api("api/score", { code, cwe }), meterOf(code)]);
     if (score.status === "fulfilled") Object.assign(res.input, score.value, { completion: code });
-    if (meter.status === "fulfilled") res.input.meter = meter.value.projection;
+    if (meter.status === "fulfilled") res.input.meter = meter.value;
     if (mine()) renderTour(false);
-    const jobs = [Object.assign({}, dials, { prompt: sp.prompt, cwe, alpha: 0 }), Object.assign({}, dials, { prompt: sp.prompt, cwe })];
-    const { results } = await runJobs(jobs, async (r, i) => {
-      try { r.meter = (await api("api/measure", Object.assign({ code: r.full_code }, meterBody))).projection; } catch (e) { /* meter optional */ }
-      if (i === 0) res.plainOut = r; else res.steerOut = r;
-      if (mine()) renderTour(false);
-    });
-    if (results.some((r) => r && r.error)) toast("A rewrite failed: " + results.find((r) => r && r.error).error, 5000);
-  } catch (e) { toast("Rewrite failed: " + e.message, 5000); }
+    const out = await api("api/fix", { prompt: sp.prompt, cwe, layers: dials.layers, sign_corrected: dials.sign_corrected, exclude_pairs: dials.exclude_pairs, alphas: [0.5, 1, 1.5, 2, 2.5, 3] });
+    res.tried = out.candidates.filter((c) => c.alpha > 0);
+    res.baseline = out.baseline;
+    res.chosen = out.chosen != null ? out.candidates[out.chosen] : null;
+    res.done = true;
+    if (mine()) renderTour(false);
+    res.baseline.meter = await meterOf(res.baseline.full_code);
+    if (res.chosen) res.chosen.meter = await meterOf(res.chosen.full_code);
+  } catch (e) { res.done = true; toast("Search failed: " + e.message, 5000); }
   FX.busy = false;
   if (TSTEPS[TS.i].rail === "Fix my code") renderTour(false);
 }
@@ -542,6 +587,7 @@ function renderTour(animate = true) {
   const vis = $("tourVisual");
   vis.className = "tour-visual" + (animate ? " anim" : "");
   if (animate) void vis.offsetWidth;
+  $("tourWide").innerHTML = "";
   st.visual(vis);
   $("tourCount").textContent = `${TS.i} / ${TSTEPS.length - 1}`;
   $("tourPrev").disabled = TS.i === 0;
