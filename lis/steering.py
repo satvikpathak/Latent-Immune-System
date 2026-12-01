@@ -193,3 +193,76 @@ def generate_hf(model, tokenizer, prompt, alpha, vectors, layers=TARGET_LAYERS, 
             for h in handles:
                 h.remove()
     return text[len(prompt):]
+
+
+@torch.no_grad()
+def generate_hf_many(model, tokenizer, prompt, alpha, vectors, layers=TARGET_LAYERS, max_new_tokens=128,
+                     n=1, temperature=0.0, seed=0, mode="add", safe_mean=None, stop_strings=None,
+                     gen_only=False, return_finished=False):
+    """Candidates for "Find a verified fix": the same steering hooks as generate_hf, run as one
+    batch. `alpha` is one strength, or a list with one strength per row (so a whole alpha grid is
+    generated in a single batched pass); each strength gets `n` rows. With temperature > 0 the
+    rows are sampled (top-p 0.95), torch seeded with `seed` so a run can be repeated; with
+    temperature 0 they are greedy.
+
+    mode "add"    h_l <- h_l - alpha * v_l at every position (Stage 4, as in the report).
+    mode "clamp"  h_l <- h_l - alpha * max(0, h_l . v_l - m_l) * v_l, where m_l is the mean
+                  projection of the safe training examples: only the excess along v above the
+                  safe mean is removed (alpha 1 = clamp exactly to the safe mean).
+    gen_only      edit only the positions that produce new tokens (the prompt's last token and
+                  every generated token), leaving the reading of the prompt itself unsteered.
+    Returns one completion per row (decoded text after the prompt), in row order; with
+    return_finished=True also, per row, whether it ended on its own (end of text or a stop string)
+    rather than being cut off at max_new_tokens.
+    """
+    alphas = [float(a) for a in (alpha if isinstance(alpha, (list, tuple)) else [alpha]) for _ in range(n)]
+    a_col = torch.tensor(alphas, dtype=torch.float32, device=DEVICE)[:, None, None]
+    handles = []
+    with _GEN_LOCK:
+        try:
+            for l in layers:
+                v = torch.tensor(np.asarray(vectors[l]), dtype=torch.float32, device=DEVICE)
+                if mode == "clamp":
+                    vu = v / v.norm()
+                    m = float(safe_mean[l])
+
+                    def edit(h, _v=vu, _m=m):
+                        excess = torch.clamp(h.float() @ _v - _m, min=0.0)[..., None]
+                        return (h.float() - a_col * excess * _v).to(h.dtype)
+                else:
+                    s = (a_col * v).to(DTYPE)  # (rows, 1, d), same bf16 rounding as generate_hf
+
+                    def edit(h, _s=s):
+                        return h - _s
+
+                if gen_only:
+                    def edit(h, _e=edit):
+                        if h.shape[1] == 1:
+                            return _e(h)
+                        return torch.cat([h[:, :-1], _e(h[:, -1:])], dim=1)
+
+                def pre_hook(module, args, kwargs, _edit=edit):
+                    if args:
+                        return (_edit(args[0]),) + tuple(args[1:]), kwargs
+                    kwargs["hidden_states"] = _edit(kwargs["hidden_states"])
+                    return args, kwargs
+
+                handles.append(model.model.layers[l].register_forward_pre_hook(pre_hook, with_kwargs=True))
+            ids = tokenizer(prompt, return_tensors="pt").input_ids.repeat(len(alphas), 1)
+            extra = {"stop_strings": stop_strings, "tokenizer": tokenizer} if stop_strings else {}
+            if temperature > 0:
+                torch.manual_seed(seed)
+                extra.update(do_sample=True, temperature=temperature, top_p=0.95, top_k=0)
+            else:
+                extra.update(do_sample=False)
+            out = model.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new_tokens,
+                                 pad_token_id=tokenizer.eos_token_id, **extra)
+            gen = out[:, ids.shape[1]:]
+            texts = [tokenizer.decode(o, skip_special_tokens=True) for o in gen]
+            eos = tokenizer.eos_token_id
+            finished = [bool((o == eos).any()) or o.shape[0] < max_new_tokens
+                        or any(t.endswith(x) for x in (stop_strings or [])) for o, t in zip(gen, texts)]
+        finally:
+            for h in handles:
+                h.remove()
+    return (texts, finished) if return_finished else texts
