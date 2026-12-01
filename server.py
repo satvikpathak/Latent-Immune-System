@@ -373,7 +373,8 @@ async def _generate(req: GenerateRequest):
 #   candidates per alpha at FIX_TEMP, fixed torch seed FIX_SEED. Off by default: on the 13 measured
 #   tasks it found no fix that stage 1 missed (see fix_experiments.py), and it doubles the wait.
 # Every candidate is real model output, cut at the end of the function and graded by
-# lis.repair.check (no detector hit, valid Python, real code). The first that passes is the fix.
+# lis.repair.check (no hit from the report's detector or the stricter rules, valid Python, real
+# code). The first that passes is the fix.
 FIX_GRID = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0]
 FIX_LATE_GRID = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0]
 FIX_LATE_N = 4                   # late layer group: the last 4 chosen layers (13-16 by default)
@@ -478,10 +479,11 @@ async def _fix_run(req: FixRequest):
 
 @app.post("/api/fix")
 async def fix(req: FixRequest, request: Request):
-    """Find a verified fix: stage 1 tries every alpha in FIX_GRID greedily (one batch, with the
-    unsteered alpha 0 as baseline); if no steered rewrite passes lis.repair.check, stage 2 samples
-    FIX_SAMPLES seeded candidates at each alpha in FIX_SAMPLE_ALPHAS. The first candidate that
-    passes (lowest alpha, greedy before sampled) is returned as the fix.
+    """Find a verified fix: one greedy batch with every alpha in FIX_GRID on all chosen layers and
+    every alpha in FIX_LATE_GRID on the last FIX_LATE_N layers, plus the unsteered alpha 0 as
+    baseline. The first steered candidate (in that order) that passes lis.repair.check is the fix.
+    With stage="sample" or "all" and no greedy fix, FIX_SAMPLES seeded samples per alpha in
+    FIX_SAMPLE_ALPHAS are tried as well (not used by the page).
 
     With background=true it returns {"id"} at once; poll /api/jobs?ids=<id> for the result (a
     sampled stage on a busy CPU can take longer than Cloudflare's ~100 s request limit)."""
