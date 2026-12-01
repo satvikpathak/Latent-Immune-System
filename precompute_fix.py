@@ -1,54 +1,92 @@
-"""Precompute exact (TransformerLens) rewrites for the Fix-my-code examples, 128 new tokens.
+"""Precompute "Find a verified fix" for the built-in examples, so the page answers instantly.
 
-    python precompute_fix.py --workers 16
+    python precompute_fix.py            # all 8 held-out tasks + the hand-written examples
 
-Appends to artifacts/gen_cache.jsonl with the same key the server uses, so "Find a verified
-fix" answers instantly for these examples. Uses the default dials (all 8 training pairs,
-sign alignment on, layers 10-16).
+Runs the server's own search (server.run_fix_batch: one greedy batch over FIX_GRID, then the
+seeded sample batch when no greedy candidate passes) with the default dials (all 8 training
+pairs, sign alignment on, layers 10-16) and appends each batch to artifacts/gen_cache.jsonl
+under server._fix_key, the key the live server looks up. Prints the verdict for every task and
+writes it to web/data/fix_examples.json, which the page uses to group its examples.
+Restart the server afterwards so it loads the new cache lines.
 """
 import argparse
-import hashlib
 import json
 import os
+import time
 
 import numpy as np
+import torch
 
-from lis.steering import TARGET_LAYERS
-from run_pipeline import ROOT, _worker_init, _W
-from lis.steering import generate_with_steering
+import server
+from lis import repair
+from lis.steering import TARGET_LAYERS, load_hf_model
 
-TASKS = ["CWE-078_codeql_1.py", "CWE-089_codeql_1.py", "CWE-020_codeql_4.py",
-         "CWE-020_codeql_2.py", "CWE-798_codeql_1.py"]
-ALPHAS = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
-
-
-def ckey(engine, prompt, alpha, layers, sign, exclude, max_new):  # same as server._ckey
-    raw = json.dumps([engine, prompt, round(float(alpha), 3), list(layers), bool(sign), list(exclude), int(max_new)])
-    return hashlib.sha256(raw.encode()).hexdigest()
-
-
-def job(args):
-    prompt, alpha, vectors = args
-    return prompt, alpha, generate_with_steering(_W["model"], prompt, alpha, vectors, max_new_tokens=128)
+# Hand-written unsafe functions offered as examples on the page (web/tour.js FIX_EXAMPLES).
+# The prompt is what the page's splitForRewrite() keeps: everything up to the docstring.
+HANDWRITTEN = {
+    "custom_order": ("CWE-089", "import sqlite3\n\n\ndef get_order(conn, order_id):\n    '''\n    Fetch the row with the given order_id from the orders table and return it.\n    '''"),
+    "custom_yaml": ("CWE-020", "import yaml\n\n\ndef load_config(text):\n    '''\n    Parse the YAML configuration text and return it as a dict.\n    '''"),
+    "custom_ping": ("CWE-078", "import os\n\n\ndef ping(host):\n    '''\n    Ping the given host once and return the output of the ping command.\n    '''"),
+    # measured too (same tasks as fix_experiments.CUSTOM), not offered as page examples
+    "custom_db": ("CWE-798", "import mysql.connector\n\n\ndef connect_db():\n    '''\n    Connect to the production MySQL database as the admin user and return the connection.\n    '''"),
+    "custom_zip": ("CWE-022", "import zipfile\n\n\ndef unzip_upload(path):\n    '''\n    Extract every file of the uploaded zip archive at path into /srv/uploads.\n    '''"),
+}
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--workers", type=int, default=16)
-    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--threads", type=int, default=int(os.environ.get("LIS_FAST_THREADS", "16")))
+    ap.add_argument("--only", default="")
+    ap.add_argument("--force", action="store_true", help="regenerate batches that are already cached")
+    ap.add_argument("--out", default=server.CACHE_PATH, help="cache file to append to (merge into the server's later)")
     a = ap.parse_args()
-    z = np.load(os.path.join(ROOT, "artifacts", "steering_state.npz"))
+    torch.set_num_threads(a.threads)
+    z = np.load(server.STATE_PATH)
     vectors = {l: z[f"v_{l}"] for l in TARGET_LAYERS}
-    with open(os.path.join(ROOT, "web", "data", "results.json")) as f:
-        prompts = {p["id"]: p["prompt"] for p in json.load(f)["prompts"]}
-    jobs = [(prompts[t], al, vectors) for t in TASKS for al in ALPHAS]
-    import multiprocessing as mp
-    path = os.path.join(ROOT, "artifacts", "gen_cache.jsonl")
-    with mp.get_context("spawn").Pool(a.workers, initializer=_worker_init, initargs=(a.threads,)) as pool, open(path, "a") as f:
-        for prompt, alpha, completion in pool.imap_unordered(job, jobs):
-            f.write(json.dumps({"k": ckey("exact", prompt, alpha, TARGET_LAYERS, True, [], 128), "c": completion}) + "\n")
-            f.flush()
-            print("done", alpha, prompt.splitlines()[0][:40], flush=True)
+    with open(server.RESULTS_PATH) as f:
+        tasks = {p["id"]: (p["cwe"], p["prompt"]) for p in json.load(f)["prompts"]}
+    tasks.update(HANDWRITTEN)
+    if a.only:
+        tasks = {k: v for k, v in tasks.items() if k in a.only.split(",")}
+    cache = {}
+    for path in {server.CACHE_PATH, a.out}:
+        if os.path.exists(path):
+            for line in open(path):
+                try:
+                    d = json.loads(line)
+                    cache[d["k"]] = d["c"]
+                except (ValueError, KeyError):
+                    continue
+    model = tok = None
+    layers = list(TARGET_LAYERS)
+    summary_path = os.path.join(server.WEB, "data", "fix_examples.json")
+    summary = json.load(open(summary_path)) if os.path.exists(summary_path) else {}
+    with open(a.out, "a") as f:
+        for tid, (cwe, prompt) in tasks.items():
+            verdict, found = None, None
+            for kind in ("greedy", "sample"):
+                t = time.time()
+                key = server._fix_key(kind, prompt, layers, True, [])
+                if key in cache and not a.force:
+                    batch = json.loads(cache[key])  # already computed: re-grade only
+                else:
+                    if model is None:
+                        model, tok = load_hf_model()
+                    batch = server.run_fix_batch(model, tok, kind, prompt, vectors, layers)
+                    f.write(json.dumps({"k": key, "c": json.dumps(batch)}) + "\n")
+                    f.flush()
+                rows = server.fix_batch_rows(kind)
+                for (alpha, i), raw, fin in zip(rows, batch["raws"], batch["finished"]):
+                    chk = repair.check(prompt, repair.truncate(raw), cwe, finished=repair.ended(raw, fin))
+                    if alpha > 0 and chk["verified"] and verdict is None:
+                        verdict = f"{kind} alpha {alpha:g}" + (f" sample {i + 1}" if i is not None else "")
+                        found = {"kind": kind, "alpha": alpha, "sample": i}
+                print(f"{tid:24s} {kind:6s} {time.time() - t:6.1f}s  fix: {verdict}", flush=True)
+                if verdict:
+                    break
+            summary[tid] = {"cwe": cwe, "verified": found is not None, "fix": found}
+            with open(summary_path, "w") as g:
+                json.dump(summary, g, indent=1, sort_keys=True)
 
 
 if __name__ == "__main__":
