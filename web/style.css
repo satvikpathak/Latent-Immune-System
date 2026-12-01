@@ -213,7 +213,7 @@ body:not(.live) .live-only { display: none !important; }
 .hero-lede { font-size: 16.5px; color: #b9c6d8; margin: 0 0 22px; max-width: 560px; }
 .hero-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 580px; }
 .hs { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); border-radius: 12px; padding: 12px 14px; }
-.hs b { display: block; font: 600 24px/1.1 "JetBrains Mono", monospace; color: #fff; letter-spacing: -.02em; }
+.hs b { display: block; font: 600 clamp(17px, 1.7vw, 22px)/1.15 "JetBrains Mono", monospace; white-space: nowrap; color: #fff; letter-spacing: -.02em; }
 .hs span { font-size: 12.5px; color: #9fb0c6; }
 .hero-viz { background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 14px 14px 12px; }
 #streamSvg { width: 100%; height: auto; display: block; }

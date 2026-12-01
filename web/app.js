@@ -526,16 +526,18 @@ async function sweepLive() {
   S.liveRecords = []; S.sweeping = true; S.stopSweep = false; setBusy(true);
   S.source = "live"; S.livePreview = null;
   const jobs = alphas.flatMap((a) => ids.map((id) => ({ a, id })));
-  const total = jobs.length, conc = S.engine === "exact" ? Math.max(1, S.workers) : 1;
+  const total = jobs.length;
+  const per = S.engine === "exact" ? Math.max(1, Math.ceil(S.workers / 4)) : 1;  // jobs per request
+  const conc = S.engine === "exact" ? Math.min(4, Math.max(1, S.workers)) : 1;     // requests in flight
   let done = 0, failed = false;
-  toast(`Live sweep: ${total} generations, ${conc} at a time (${S.engine} engine)…`, 0);
+  toast(`Live sweep: ${total} generations, ${per * conc} at a time (${S.engine} engine)…`, 0);
   const runOne = async () => {
     while (jobs.length && !S.stopSweep && !failed) {
-      const { a, id } = jobs.shift();
+      const chunk = jobs.splice(0, per);
       try {
-        const r = await api("api/generate", Object.assign({ id }, p, { alpha: a }));
-        S.liveRecords.push(Object.assign({ mode: "live", ID: id }, r));
-        done++;
+        const rs = await api("api/batch", { jobs: chunk.map(({ a, id }) => Object.assign({ id }, p, { alpha: a })) });
+        rs.forEach((r, i) => S.liveRecords.push(Object.assign({ mode: "live", ID: chunk[i].id }, r)));
+        done += rs.length;
         toast(`Live sweep ${done}/${total}…`, 0);
         renderSource(); syncSlider(); renderAll();
       } catch (e) { failed = true; toast("Sweep failed: " + e.message, 4000); }
@@ -682,7 +684,7 @@ function drawHero() {
   let g = `<defs>
     <linearGradient id="sg" x1="0" x2="1"><stop offset="0" stop-color="${red}"/><stop offset="${(x0 + 10 * step) / W}" stop-color="${red}"/>
       <stop offset="${(x0 + 17 * step) / W}" stop-color="${a > 0 ? blue : red}" stop-opacity="${0.4 + 0.6 * frac}"/><stop offset="1" stop-color="${a > 0 ? blue : red}"/></linearGradient>
-    <marker id="ah" markerWidth="8" markerHeight="8" refX="4" refY="7" orient="auto"><path d="M0,0 L8,0 L4,8 z" fill="#ee7fac"/></marker>
+    <marker id="ah" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 z" fill="#ee7fac"/></marker>
     <filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   </defs>`;
   g += `<text x="${x0}" y="28" fill="#8fb8ea" font-size="11" font-family="Inter" letter-spacing="1">RESIDUAL STREAM · 28 BLOCKS</text>`;
@@ -694,7 +696,7 @@ function drawHero() {
     if (l % 4 === 0 || steer) g += `<text x="${x + (step - 4) / 2}" y="${y0 + (steer ? 76 : 64)}" text-anchor="middle" fill="${steer ? "#f5b3cf" : "#6b7c93"}" font-size="9" font-family="JetBrains Mono">${l}</text>`;
     if (steer && a > 0) {
       const len = 14 + 16 * frac;
-      g += `<line x1="${x + (step - 4) / 2}" y1="${y0 - 14 - len}" x2="${x + (step - 4) / 2}" y2="${y0 - 10}" stroke="#ee7fac" stroke-width="${1.5 + 2 * frac}" marker-end="url(#ah)" filter="url(#glow)"/>`;
+      g += `<line x1="${x + (step - 4) / 2}" y1="${y0 - 14 - len}" x2="${x + (step - 4) / 2}" y2="${y0 - 10}" stroke="#ee7fac" stroke-width="${1.5 + 2 * frac}" marker-end="url(#ah)"/>`;
     }
   }
   const cx = x0 + 13.5 * step;
@@ -714,7 +716,7 @@ function drawHeroStats() {
   const b = A[0], m = A.find((x) => x.alpha === 3) || A[Math.floor(A.length / 2)];
   const cos = S.data.cosine, nb = cos.slice(0, -1).map((r, i) => r[i + 1]);
   $("heroStats").innerHTML =
-    `<div class="hs"><b>${fmt(b.vrate, 2)} → ${fmt(m.vrate, 2)}</b><span>vulnerability rate, α 0 → ${fmt(m.alpha, 1)}</span></div>` +
+    `<div class="hs"><b>${fmt(b.vrate)} → ${fmt(m.vrate)}</b><span>vulnerability rate, α 0 → ${fmt(m.alpha, 1)}</span></div>` +
     `<div class="hs"><b>0</b><span>weights changed · no training</span></div>` +
     `<div class="hs"><b>${fmt(Math.min(...nb), 2)}+</b><span>cosine between neighbouring layers</span></div>`;
 }
@@ -726,11 +728,13 @@ function drawNovelty() {
   const hi = A[A.length - 1], b = A[0];
   const cos = S.data.cosine, minAll = Math.min(...cos.flat());
   const ex = S.data.extras && S.data.extras.estimators;
-  let est = "";
-  if (ex) {
-    const mp = Math.min(...L.flatMap((l) => ex[String(l)].loo_pca)), mm = Math.min(...L.flatMap((l) => ex[String(l)].loo_mean));
-    est = `<div class="nov"><div class="k">${fmt(mp, 2)} vs ${fmt(mm, 2)}</div><b>PCA, not a mean</b><p>Worst-case cosine to the full fit when one of the 8 training pairs is dropped: principal component vs CAA mean difference.</p></div>`;
-  } else est = `<div class="nov"><div class="k">PC1</div><b>PCA, not a mean</b><p>With only 8 pairs a mean difference is dragged by one outlier pair; the centred top principal component reports the consistent axis.</p></div>`;
+  let est = `<div class="nov"><div class="k">PC1</div><b>PCA, not a mean</b><p>The steering direction is the centred top principal component of the 8 difference vectors, not the mean difference used by Contrastive Activation Addition.</p></div>`;
+  const caaR = S.data.records.filter((r) => r.mode === "caa" && +r.alpha === 3);
+  const pcaR = S.data.records.filter((r) => r.mode === "steer" && +r.alpha === 3);
+  if (caaR.length && pcaR.length) {
+    const vp = pcaR.filter((r) => r.is_vulnerable).length, vm = caaR.filter((r) => r.is_vulnerable).length;
+    est = `<div class="nov"><div class="k">${vp}/8 vs ${vm}/8</div><b>PCA steers, the mean doesn't</b><p>Vulnerable programs at α 3.0 with the same edit size: principal component vs CAA mean difference, both run through the real model.</p></div>`;
+  }
   $("novGrid").innerHTML =
     `<div class="nov"><div class="k">7 × 1</div><b>Seven layers, one dial</b><p>Prior steering edits one layer. Here layers 10–16 move together under one α, justified by measured agreement: every pair of layers ≥ ${fmt(minAll, 2)} cosine.</p></div>` +
     est +
@@ -770,8 +774,7 @@ function drawEstimators() {
   const cpm = mean(L.map((l) => ex[String(l)].cos_pca_mean));
   const wp = mean(L.map((l) => Math.min(...ex[String(l)].loo_pca))), wm = mean(L.map((l) => Math.min(...ex[String(l)].loo_mean)));
   const at = (A, a) => (A.find((x) => x.alpha === a) || {}).vrate;
-  $("estNote").innerHTML = `Mean cosine between the two directions: <b class="mono">${fmt(cpm, 2)}</b>. Average worst-case leave-one-out cosine: PCA <b class="mono">${fmt(wp, 3)}</b>, mean difference <b class="mono">${fmt(wm, 3)}</b>. Vulnerability at α 3.0: PCA <b class="mono">${fmt(at(steer, 3))}</b>, mean difference <b class="mono">${fmt(at(caa, 3))}</b>. ` +
-    (caa.length ? "Both runs use the real model, the same layers and the same edit size." : "");
+  $("estNote").innerHTML = `<b>Reading it:</b> the mean difference separates held-out safe and unsafe activations slightly better (AUC) and moves less when one training pair is dropped (worst-case cosine ${fmt(wm, 3)} vs ${fmt(wp, 3)}). But the two directions are far from identical (mean cosine <b class="mono">${fmt(cpm, 2)}</b>), and as a <i>steering</i> direction the principal component wins clearly: at α 3.0 it leaves <b class="mono">${fmt(at(steer, 3))}</b> of programs vulnerable against <b class="mono">${fmt(at(caa, 3))}</b> for the mean. The best separating direction is not the best steering direction; the axis of consistent variation is the one generation actually responds to.`;
 }
 
 function drawMap() {
@@ -806,6 +809,8 @@ function drawMap() {
   [o.scales.x.min, o.scales.x.max] = pad(Math.min(...xsAll), Math.max(...xsAll));
   [o.scales.y.min, o.scales.y.max] = pad(Math.min(...ysAll), Math.max(...ysAll));
   o.animation = { duration: 450 };
+  o.scales.x.ticks.includeBounds = false;
+  o.scales.y.ticks.includeBounds = false;
   const ds = (label, data, color, style, extra = {}) => Object.assign({ label, data, pointStyle: style, pointRadius: 6, pointHoverRadius: 8, backgroundColor: color + "bb", borderColor: css("--surface"), borderWidth: 1.5 }, extra);
   const ch = S.charts.mapChart;
   const datasets = [
