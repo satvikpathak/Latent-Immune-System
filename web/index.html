@@ -5,43 +5,43 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Latent Immune System</title>
 <meta name="description" content="Multi-layer PCA representation engineering for vulnerability mitigation in code language models - interactive demonstration.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%230a0a0a%27/%3E%3Cpath d=%27M9 16h14%27 stroke=%27white%27 stroke-width=%273%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 </head>
 <body>
 <header class="top">
   <div class="wrap top-inner">
-    <div class="brand">
-      <div class="logo" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="28" height="28"><path d="M16 3 5 7v8c0 7 4.7 12.2 11 14 6.3-1.8 11-7 11-14V7L16 3Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M10 17h12M16 11v12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" transform="rotate(45 16 17)"/></svg>
-      </div>
-      <div>
-        <h1>Latent Immune System</h1>
-        <p class="sub">Multi-layer PCA representation engineering for vulnerability mitigation in code LMs</p>
-      </div>
-    </div>
+    <a class="brand" href="#top">Latent Immune System</a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#how">Method</a><a href="#novel">What's new</a><a href="#results">Results</a><a href="#inspector">Live</a><a href="#geometry">Geometry</a>
+    </nav>
     <div class="top-right">
       <span id="status" class="pill pill-muted"><span class="dot"></span><span id="statusText">Loading…</span></span>
       <button id="themeBtn" class="icon-btn" aria-label="Toggle dark mode" title="Toggle theme">
-        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" fill="currentColor"/></svg>
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" fill="currentColor"/></svg>
       </button>
     </div>
   </div>
 </header>
 
-<section class="hero">
-  <div class="wrap hero-inner">
-    <div class="hero-copy">
-      <span class="eyebrow">Representation engineering · Qwen2.5-Coder-1.5B · CPU only</span>
-      <h2 class="hero-title">A security dial <em>inside</em> the model.</h2>
-      <p class="hero-lede">Code models write insecure code because it is the likely continuation. This project finds the direction in the residual stream that means <i>“this code is insecure”</i>, and subtracts it while the model writes. No fine-tuning, no prompt tricks, no weight changes: one number, α, turns the dial.</p>
-      <div class="hero-stats" id="heroStats"></div>
+<section class="hero" id="top">
+  <div class="float-obj fo-1" aria-hidden="true"></div>
+  <div class="float-obj fo-2" aria-hidden="true"></div>
+  <div class="wrap hero-center">
+    <a class="badge-pill reveal" href="#inspector"><span class="bp-new">LIVE</span> Qwen2.5-Coder-1.5B running now ↗</a>
+    <h1 class="hero-title reveal">A security dial<br>inside the model</h1>
+    <p class="hero-lede reveal">Code models write insecure code because it is the likely continuation. This project finds the direction in the residual stream that means <i>“this code is insecure”</i> and subtracts it while the model writes. No fine-tuning, no prompt tricks, no weight changes. One number, α, turns the dial.</p>
+    <div class="hero-ctas reveal">
+      <a class="pill-btn outline" href="#how"><i>Start the walkthrough</i> ↗</a>
+      <button class="pill-btn ghost" type="button" data-open-lab><i>Open the full lab</i></button>
     </div>
-    <div class="hero-viz" aria-label="Residual stream with steering injections at layers 10 to 16">
-      <svg id="streamSvg" viewBox="0 0 560 300" role="img"></svg>
+    <div class="hero-stats reveal" id="heroStats"></div>
+    <div class="hero-viz reveal" aria-label="Residual stream with steering injections at layers 10 to 16">
+      <svg id="streamSvg" viewBox="0 0 560 304" role="img"></svg>
       <div class="hero-dial">
         <label for="heroAlpha">α</label>
         <input id="heroAlpha" type="range" min="0" max="5" step="0.5" value="3">
@@ -51,45 +51,51 @@
   </div>
 </section>
 
-<main class="wrap">
+<section class="how dots" id="how">
+  <div class="wrap">
+    <div class="how-head">
+      <div class="cube-scene reveal" aria-hidden="true"><div class="cube"><i class="f1"></i><i class="f2"></i><i class="f3"></i><i class="f4"></i><i class="f5"></i><i class="f6"></i></div></div>
+      <h2 class="mega reveal">How does it<br>work?</h2>
+    </div>
+    <p class="how-lede reveal">Eight steps, one idea at a time. Every number on these slides is computed from this run of the model.</p>
+    <div class="tour reveal" id="tour">
+      <ol class="tour-rail" id="tourRail"></ol>
+      <div class="tour-stage card">
+        <div class="tour-grid">
+          <div class="tour-text">
+            <div class="tour-kicker" id="tourKicker"></div>
+            <h3 class="tour-title" id="tourTitle"></h3>
+            <div class="tour-body" id="tourBody"></div>
+            <div class="formula" id="tourFormula"></div>
+          </div>
+          <div class="tour-visual" id="tourVisual"></div>
+        </div>
+        <div class="tour-nav">
+          <button class="pill-btn ghost sm" id="tourPrev"><i>← Back</i></button>
+          <span class="tour-count" id="tourCount"></span>
+          <button class="pill-btn outline sm" id="tourNext"><i>Next →</i></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="lab-gate" id="labGate">
+  <div class="wrap">
+    <h2 class="mega-sm reveal">The full lab</h2>
+    <p class="reveal">Every figure and table from the report, recomputed live, plus the live model controls. Open it when the questions start.</p>
+    <button class="pill-btn outline reveal" type="button" data-open-lab><i>Open the full lab</i> ↓</button>
+  </div>
+</section>
+
+<main class="wrap" id="lab" hidden>
 
   <!-- Control deck -->
-  <section class="deck card">
-    <div class="deck-left">
-      <label class="lbl" for="alpha">Steering coefficient <b>α</b></label>
-      <div class="alpha-row">
-        <input id="alpha" type="range" min="0" max="5" step="0.5" value="3">
-        <output id="alphaOut" class="alpha-out">3.0</output>
-      </div>
-      <div class="ticks" id="alphaTicks"></div>
-      <div id="regime" class="regime"></div>
-    </div>
-    <div class="deck-right">
-      <div class="field">
-        <span class="lbl">Data source</span>
-        <div class="seg" id="sourceSeg" role="tablist"></div>
-        <p class="hint" id="sourceHint"></p>
-      </div>
-    </div>
-  </section>
 
-  <section class="tiles" id="tiles"></section>
-
-  <!-- Pipeline -->
-  <section class="card">
-    <div class="card-head"><h2>The pipeline</h2><span class="tag">Ch. 3 · Algorithm 1</span></div>
-    <ol class="pipeline">
-      <li><span class="n">1</span><b>Contrastive extraction</b><p>8 SecurityEval train pairs (unsafe vs hand-written safe). Last-token residual stream, <code>hook_resid_pre</code>, layers 10–16.</p></li>
-      <li><span class="n">2</span><b>PCA concept vector</b><p>D<sub>l</sub> = h<sub>unsafe</sub> − h<sub>safe</sub>, centred; top right-singular vector v<sub>l</sub>.</p></li>
-      <li><span class="n">3</span><b>Sign alignment</b><p>If mean(D<sub>l</sub>·v<sub>l</sub>) &lt; 0, flip v<sub>l</sub> so it points toward insecure code.</p></li>
-      <li><span class="n">4</span><b>Multi-layer steering</b><p>h′<sub>l</sub> = h<sub>l</sub> − α·v<sub>l</sub> on all 7 layers, greedy decoding, 64 new tokens.</p></li>
-      <li><span class="n">5</span><b>Two independent checks</b><p>AST + regex CWE detector, and <code>ast.parse</code> syntax validity, on 8 held-out prompts.</p></li>
-    </ol>
-  </section>
-
+  <div class="sec-head reveal"><h2 class="mega-sm">What is new here</h2><p>The method against the steering work it builds on, with every claim checked on the real model.</p></div>
   <!-- Novelty -->
-  <section class="card novelty">
-    <div class="card-head"><h2>What is new here</h2><span class="tag">Sec. 2.5 · 2.9 · checked live below</span></div>
+  <section class="card novelty" id="novel">
+    <div class="card-head"><h2>Five ideas, one dial</h2><span class="tag">Sec. 2.5 · 2.9 · checked live below</span></div>
     <div class="nov-grid" id="novGrid"></div>
     <div class="table-wrap"><table class="tbl lineage">
       <thead><tr><th>Method</th><th>Where it edits</th><th>How the direction is found</th><th>Training</th></tr></thead>
@@ -127,6 +133,28 @@
       </div>
     </div>
   </section>
+
+  <div class="sec-head reveal" id="results"><h2 class="mega-sm">The results, live</h2><p>Drag α. Every number below is recomputed in your browser from the per-generation records.</p></div>
+  <section class="deck card">
+    <div class="deck-left">
+      <label class="lbl" for="alpha">Steering coefficient <b>α</b></label>
+      <div class="alpha-row">
+        <input id="alpha" type="range" min="0" max="5" step="0.5" value="3">
+        <output id="alphaOut" class="alpha-out">3.0</output>
+      </div>
+      <div class="ticks" id="alphaTicks"></div>
+      <div id="regime" class="regime"></div>
+    </div>
+    <div class="deck-right">
+      <div class="field">
+        <span class="lbl">Data source</span>
+        <div class="seg" id="sourceSeg" role="tablist"></div>
+        <p class="hint" id="sourceHint"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="tiles" id="tiles"></section>
 
   <!-- Alignment tax -->
   <section class="grid-2">
@@ -240,6 +268,7 @@ def ping():
     </div>
   </section>
 
+  <div class="sec-head reveal" id="geometry"><h2 class="mega-sm">Inside the latent space</h2><p>Why one shared dial works, and why the sign test matters.</p></div>
   <!-- Latent geometry -->
   <section class="card">
     <div class="card-head"><h2>Does the direction separate safe from unsafe?</h2><span class="tag">Fig. 5.7 · 5.8</span></div>
@@ -274,12 +303,10 @@ def ping():
     </div>
   </section>
 
-  <footer class="foot">
-    <p>Satvik Pathak · CO23358 · Summer Training, CSE, CCET (Degree Wing), Chandigarh · Supervisor: Dr. R.B. Patel</p>
-    <p class="muted" id="metaLine"></p>
-  </footer>
+  <footer class="foot"><p class="muted" id="metaLine"></p></footer>
 </main>
 
+<footer class="foot outer"><p>Satvik Pathak · CO23358 · Summer Training, CSE, CCET (Degree Wing), Chandigarh · Supervisor: Dr. R.B. Patel</p></footer>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
