@@ -1,1 +1,7 @@
 model_weights/
+.venv/
+__pycache__/
+*.pyc
+bin/
+server.log
+tunnel.log
