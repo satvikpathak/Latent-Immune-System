@@ -62,7 +62,7 @@
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
     cam.position.set(0, 0, 6);
-    const mat = new THREE.MeshMatcapMaterial({ matcap: chromeMatcap(document.documentElement.dataset.theme === "dark"), flatShading: true });
+    const mat = new THREE.MeshMatcapMaterial({ matcap: chromeMatcap(document.documentElement.dataset.theme !== "light"), flatShading: true });
     const mesh = new THREE.Mesh(geos[kind](), mat);
     scene.add(mesh);
     const item = { el, renderer, scene, cam, mesh, mat, kind, visible: true,
@@ -86,8 +86,8 @@
 
   // keep the chrome in step with the theme toggle
   new MutationObserver(() => {
-    const dark = document.documentElement.dataset.theme === "dark";
-    items.forEach((it) => { it.mat.matcap = chromeMatcap(dark); it.mat.needsUpdate = true; });
+    const dark = document.documentElement.dataset.theme !== "light";
+    items.forEach((it) => { const old = it.mat.matcap; it.mat.matcap = chromeMatcap(dark); it.mat.needsUpdate = true; if (old) old.dispose(); });
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
   let ssy = 0;
