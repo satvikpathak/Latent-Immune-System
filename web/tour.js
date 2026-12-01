@@ -602,7 +602,7 @@ async function runFix() {
   const dials = liveBody({}), meterBody = { exclude_pairs: dials.exclude_pairs, sign_corrected: dials.sign_corrected };
   const ex = typeof FX.pick === "number" ? FIX_EXAMPLES[FX.pick] : null;
   const res = { prompt: sp.prompt, input: { code, completion: code }, snap: meterSnap(), done: false,
-    note: ex && ex.note && fixSnippet(FX.pick).code === code ? ex.note : null };
+    note: ex && ex.note && !fixLegacy() && fixSnippet(FX.pick).code === code ? ex.note : null };
   FX.res = res;
   renderTour(false);
   const mine = () => FX.res === res && TSTEPS[TS.i].rail === "Fix my code";
