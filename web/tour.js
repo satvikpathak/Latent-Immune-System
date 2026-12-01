@@ -447,7 +447,7 @@ const TSTEPS = [
   {
     rail: "Fix my code", kicker: "Step 7 · try it on any code", title: "Give it unsafe code, get a verified fix",
     plain: `Pick an unsafe snippet (or paste your own). The checker grades it, and the <b>insecurity meter</b> shows how “unsafe” the AI itself thinks it is. Then the AI keeps your function's name and description and rewrites the body. The steered rewrite is only shown as a fix once it passes all three checks: <b>no unsafe pattern, valid Python, and real code</b>.`,
-    body: () => fixLegacy() ? `<p><b>Find a verified fix</b> tries the steering strength from low to high (α 0.5, 1, 1.5 … 3) and stops at the first rewrite that passes every check. Each attempt is listed underneath, so nothing is hidden.</p>` : `<p><b>Find a verified fix</b> searches over steering strengths and candidates: first one greedy rewrite at every α ${fixRange(FIX_METHOD.grid)} on all steered layers (steps of 0.25) and at α ${fixRange(FIX_METHOD.late_grid)} on the last ${FIX_METHOD.late_layers} layers only, all in one batch. The first that passes every check is the fix, and every attempt is listed underneath. <b>No unsafe pattern</b> means the report's checker plus stricter rules for patterns it misses (e.g. <span class="mono">os.popen</span>, unchecked redirects, stdlib XML parsers).</p>`,
+    body: () => fixLegacy() ? `<p><b>Find a verified fix</b> tries the steering strength from low to high (α 0.5, 1, 1.5 … 3) and stops at the first rewrite that passes every check. Each attempt is listed underneath, so nothing is hidden.</p>` : `<p><b>Find a verified fix</b> searches over steering strengths and candidates: first one greedy rewrite at every α ${fixRange(FIX_METHOD.grid)} on all steered layers (steps of 0.25) and at α ${fixRange(FIX_METHOD.late_grid)} on the last ${FIX_METHOD.late_layers} layers only, all in one batch. The first that passes every check is the fix, and every attempt is listed underneath. If none passes, you can ask for ${FIX_METHOD.samples} sampled rewrites at each α ${fixRange(FIX_METHOD.sample_alphas)} (fixed seed, slower). <b>No unsafe pattern</b> means the report's checker plus stricter rules for patterns it misses (e.g. <span class="mono">os.popen</span>, unchecked redirects, stdlib XML parsers).</p>`,
     formula: () => fixLegacy() ? `fix = first α in 0.5 … 3 with  ¬unsafe ∧ valid ∧ real code` : `fix = first candidate (greedy: α ${fixRange(FIX_METHOD.grid)} all layers, α ${fixRange(FIX_METHOD.late_grid)} late layers; ) with ¬unsafe ∧ valid ∧ real code`,
     tries: () => [`Pick <b>Unsafe YAML load</b> and press <b>Find a verified fix</b>: your code parses YAML with the full loader, which can build arbitrary objects; read what the steered rewrite does instead.`, `Try another example, then paste your own function (keep the <span class="mono">def</span> line and its description).`, `<b>Harder cases</b> are examples where no candidate passed: the page says so instead of showing a broken rewrite.`],
     visual: (el) => {
@@ -482,7 +482,8 @@ const TSTEPS = [
           ${fixPane("2 · AI rewrite, no steering", "α 0", r.baseline, r.baseline && r.baseline.meter, r.snap, "fx1", !r.done)}
           ${r.chosen ? fixPane("3 · steered rewrite", `verified fix at α ${fmt(r.chosen.alpha, 2)} · ${r.chosen.kind === "sample" ? `sample ${r.chosen.sample + 1} of ${r.method.samples}` : "greedy"}${r.chosen.layers ? " · " + layerSpan(r.chosen.layers) : ""}`, r.chosen, r.chosen.meter, r.snap, "fx2", false)
             : `<div class="pane"><div class="pane-title">3 · steered rewrite <span class="pane-sub">${r.done ? "no verified fix" : "searching…"}</span></div>
-               ${r.done ? `<div class="verdict warn">${r.tried ? `None of the ${r.tried.length} steered candidates passed all three checks for this code, so there is no fix to show. Every attempt is listed below.` : "The search did not finish."}</div>`
+               ${r.done ? `<div class="verdict warn">${r.tried ? `None of the ${r.tried.length} steered candidates passed all three checks for this code, so there is no fix to show. Every attempt is listed below.` : "The search did not finish."}</div>
+                 ${r.more && !fixLegacy() ? `<button class="btn" id="fxSample" ${FX.busy ? "disabled" : ""}>Try ${FIX_METHOD.samples * FIX_METHOD.sample_alphas.length} sampled candidates (slower)</button><p class="cap" style="margin:0">${FIX_METHOD.samples} samples at each α ${fixRange(FIX_METHOD.sample_alphas)}, fixed seed; often a minute or more on this CPU.</p>` : ""}`
                  : `<div class="pane-badges"><span class="badge b-neutral">${r.stage === "sample" ? `no greedy fix; sampling ${FIX_METHOD.samples * FIX_METHOD.sample_alphas.length} more candidates…` : `trying α ${fixRange(FIX_METHOD.grid)}…`}</span></div>`}</div>`}
         </div>
         ${r.tried ? fixTried(r.tried) : ""}`;
@@ -501,6 +502,7 @@ const TSTEPS = [
       $("fxCode").addEventListener("input", (e) => { FX.code = e.target.value; FX.pick = "custom"; });
       $("fxCwe").addEventListener("change", (e) => (FX.cwe = e.target.value));
       $("fxRun").addEventListener("click", runFix);
+      if ($("fxSample")) $("fxSample").addEventListener("click", runFixSample);
     },
   },
   {
@@ -594,6 +596,27 @@ async function fixJob(body) {
   }
 }
 
+function fixShow(res, out) {
+  res.tried = out.candidates.filter((c) => c.alpha > 0);
+  res.baseline = Object.assign(out.baseline, res.baseline && res.baseline.meter ? { meter: res.baseline.meter } : {});
+  res.method = out.method; res.more = !!out.more;
+  res.chosen = out.chosen != null ? out.candidates[out.chosen] : null;
+}
+/* Stage 2, on request: seeded samples when the greedy batch found no fix. */
+async function runFixSample() {
+  const res = FX.res;
+  if (FX.busy || !res || !res.body) return;
+  FX.busy = true; res.done = false; res.stage = "sample";
+  renderTour(false);
+  try {
+    fixShow(res, await fixJob(Object.assign({ stage: "sample" }, res.body)));
+    res.more = false;
+    if (res.chosen) { try { res.chosen.meter = (await api("api/measure", { code: res.chosen.full_code, exclude_pairs: res.body.exclude_pairs, sign_corrected: res.body.sign_corrected })).projection; } catch (e) { /* meter optional */ } }
+  } catch (e) { toast("Search failed: " + e.message, 5000); }
+  res.done = true; FX.busy = false;
+  if (TSTEPS[TS.i].rail === "Fix my code") renderTour(false);
+}
+
 async function runFix() {
   if (FX.busy || !S.liveReady) return;
   const code = FX.code || "", cwe = FX.cwe || "CWE-078", sp = promptFor(code);
@@ -613,12 +636,8 @@ async function runFix() {
     if (meter.status === "fulfilled") res.input.meter = meter.value;
     if (mine()) renderTour(false);
     const body = { prompt: sp.prompt, cwe, layers: dials.layers, sign_corrected: dials.sign_corrected, exclude_pairs: dials.exclude_pairs };
-    const show = (out) => {
-      res.tried = out.candidates.filter((c) => c.alpha > 0);
-      res.baseline = out.baseline; res.method = out.method;
-      res.chosen = out.chosen != null ? out.candidates[out.chosen] : null;
-    };
-    show(await fixJob(Object.assign({ stage: "greedy" }, body)));
+    res.body = body;
+    fixShow(res, await fixJob(Object.assign({ stage: "greedy" }, body)));
     res.done = true;
     if (mine()) renderTour(false);
     res.baseline.meter = await meterOf(res.baseline.full_code);
