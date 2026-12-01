@@ -53,9 +53,11 @@ function toast(msg, ms = 2600) {
 function sources() {
   const d = S.data;
   const out = [];
-  if (d && d.records && d.records.some((r) => r.mode === "steer"))
-    out.push({ key: "run", label: "This reproduction", hint: `Fresh run of the pipeline (${d.meta.generated_at ? d.meta.generated_at.slice(0, 10) : ""}), dense α grid 0–5.` });
-  if (d && d.report_records) out.push({ key: "report", label: "Report record", hint: "The 32 generations printed in Appendix D of the report, rescored with the same detector." });
+  if (d && d.report_records) out.push({ key: "report", label: "Report record", hint: "The 32 generations printed in Appendix D of the report, rescored live with the same detector." });
+  if (d && d.records && d.records.some((r) => r.mode === "steer")) {
+    const m = d.meta.report_match;
+    out.push({ key: "run", label: "Fresh reproduction", hint: `Pipeline rerun from scratch (${d.meta.generated_at ? d.meta.generated_at.slice(0, 10) : ""}), α from 0 to 5 in steps of 0.5.` + (m ? ` ${m.identical}/${m.checked} generations token-identical to the report; the rest differ through bf16 rounding and library versions, moving one prompt at α 1.5 and one at α 3.0.` : "") });
+  }
   out.push({ key: "live", label: "Live sweep", hint: "Generations from the live model in this session (use “Run live sweep”).", disabled: !S.liveRecords.length });
   return out;
 }
@@ -653,7 +655,8 @@ function initControls() {
     toast("Could not load data/results.json - run run_pipeline.py first", 0);
     return;
   }
-  if (!S.data.records.some((r) => r.mode === "steer")) S.source = "report";
+  // Open on the report's own record (Appendix D) so every number matches the printed report.
+  S.source = S.data.report_records && S.data.report_records.length ? "report" : "run";
   initControls();
   renderSource();
   const A = alphasOf(records());
