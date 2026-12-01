@@ -35,8 +35,7 @@ const fmt = (x, d = 3) => (x == null || Number.isNaN(x) ? "–" : Number(x).toFi
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const isDark = () => {
   const t = document.documentElement.dataset.theme;
-  if (t) return t === "dark";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return t === "dark";
 };
 const short = (id) => id.replace(/\.py$/, "");
 
@@ -135,13 +134,13 @@ function baseOpts({ xTitle = "Steering coefficient α", yTitle = "", yMin, yMax,
     responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
     interaction: { mode: "index", intersect: false },
     plugins: {
-      legend: { display: legend, position: "bottom", labels: { color: tick, usePointStyle: true, boxWidth: 8, padding: 14, font: { family: "Inter", size: 12 } } },
-      tooltip: Object.assign({ backgroundColor: isDark() ? "#2a2c31" : "#191919", padding: 10, titleFont: { family: "Inter" }, bodyFont: { family: "Inter" } }, tooltip || {}),
+      legend: { display: legend, position: "bottom", labels: { color: tick, usePointStyle: true, boxWidth: 8, padding: 14, font: { family: "Funnel Display", size: 12 } } },
+      tooltip: Object.assign({ backgroundColor: isDark() ? "#2a2c31" : "#191919", padding: 10, titleFont: { family: "Funnel Display" }, bodyFont: { family: "Funnel Display" } }, tooltip || {}),
       alphaLine: { value: null },
     },
     scales: {
-      x: { type: xType, title: { display: !!xTitle, text: xTitle, color: tick, font: { family: "Inter", size: 12 } }, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: tick, font: { family: "JetBrains Mono", size: 11 }, padding: 6 } },
-      y: { min: yMin, max: yMax, title: { display: !!yTitle, text: yTitle, color: tick, font: { family: "Inter", size: 12 } }, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: tick, font: { family: "JetBrains Mono", size: 11 }, padding: 6 } },
+      x: { type: xType, title: { display: !!xTitle, text: xTitle, color: tick, font: { family: "Funnel Display", size: 12 } }, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: tick, font: { family: "JetBrains Mono", size: 11 }, padding: 6 } },
+      y: { min: yMin, max: yMax, title: { display: !!yTitle, text: yTitle, color: tick, font: { family: "Funnel Display", size: 12 } }, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: tick, font: { family: "JetBrains Mono", size: 11 }, padding: 6 } },
     },
   };
 }
@@ -486,7 +485,7 @@ async function probeLive() {
     document.body.classList.add("live");
     $("scoreMode").textContent = " (on the live server)";
     S.workers = h.workers || 1;
-    if (h.status === "ready") { S.liveReady = true; setStatus("live", "Live model ready"); }
+    if (h.status === "ready") { S.liveReady = true; setStatus("live", "Live model ready"); if (STEPS[T.i].rail === "Evaluate") renderTour(false); }
     else if (h.status === "error") setStatus("off", "Model failed to load");
     else { setStatus("wait", "Loading model…"); setTimeout(probeLive, 3000); }
   } catch {
@@ -639,7 +638,7 @@ function initControls() {
   $("themeBtn").addEventListener("click", () => {
     document.documentElement.dataset.theme = isDark() ? "light" : "dark";
     try { localStorage.setItem("lis-theme", document.documentElement.dataset.theme); } catch {}
-    renderAll(); renderStatic();
+    renderAll(); renderStatic(); renderTour(false);
   });
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { renderAll(); renderStatic(); });
 
@@ -649,7 +648,7 @@ function initControls() {
 
 (async function boot() {
   try { const t = localStorage.getItem("lis-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
-  Chart.defaults.font.family = "Inter";
+  Chart.defaults.font.family = "Funnel Display";
   try {
     S.data = await (await fetch("data/results.json", { cache: "no-cache" })).json();
   } catch (e) {
@@ -666,49 +665,52 @@ function initControls() {
   syncSlider();
   renderAll();
   renderStatic();
+  initTour();
+  initReveal();
   probeLive();
 })();
 
 /* ================= hero, novelty, estimators, latent map ================= */
 
-function drawHero() {
+function drawHero(svgId = "streamSvg") {
   const a = curAlpha();
-  $("heroAlphaOut").textContent = fmt(a, 1);
-  const hs = $("heroAlpha");
   const A = alphasOf(records());
-  hs.min = 0; hs.max = A.length - 1; hs.step = 1; hs.value = S.alphaIdx;
+  if (svgId === "streamSvg") {
+    $("heroAlphaOut").textContent = fmt(a, 1);
+    const hs = $("heroAlpha");
+    hs.min = 0; hs.max = A.length - 1; hs.step = 1; hs.value = S.alphaIdx;
+  }
   const ag = agg(records()).find((x) => x.alpha === a) || { vrate: 0, srate: 0 };
   const W = 560, y0 = 150, x0 = 26, x1 = 534, N = 28, step = (x1 - x0) / N;
   const frac = Math.min(1, a / 5);
-  const red = "#ec4647", blue = "#4f9cf0";
+  const red = css("--vuln"), blue = css("--valid"), ink = css("--text"), ink2 = css("--text-2"), soft = css("--surface-2"), line = css("--border");
   let g = `<defs>
-    <linearGradient id="sg" x1="0" x2="1"><stop offset="0" stop-color="${red}"/><stop offset="${(x0 + 10 * step) / W}" stop-color="${red}"/>
+    <linearGradient id="sg-${svgId}" x1="0" x2="1"><stop offset="0" stop-color="${red}"/><stop offset="${(x0 + 10 * step) / W}" stop-color="${red}"/>
       <stop offset="${(x0 + 17 * step) / W}" stop-color="${a > 0 ? blue : red}" stop-opacity="${0.4 + 0.6 * frac}"/><stop offset="1" stop-color="${a > 0 ? blue : red}"/></linearGradient>
-    <marker id="ah" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 z" fill="#ee7fac"/></marker>
-    <filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <marker id="ah-${svgId}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 z" fill="${ink}"/></marker>
   </defs>`;
-  g += `<text x="${x0}" y="28" fill="#8fb8ea" font-size="11" font-family="Inter" letter-spacing="1">RESIDUAL STREAM · 28 BLOCKS</text>`;
-  g += `<rect x="${x0 - 6}" y="${y0 - 5}" width="${x1 - x0 + 12}" height="10" rx="5" fill="url(#sg)" opacity=".9"/>`;
-  for (let i = 0; i < 5; i++) g += `<circle class="flow" style="animation-delay:${-i * 0.48}s" cx="${x0 - 10}" cy="${y0}" r="3" fill="#fff" opacity=".75"/>`;
+  g += `<text x="${x0}" y="28" fill="${ink2}" font-size="11" font-family="Funnel Display" letter-spacing="1.5">RESIDUAL STREAM · 28 TRANSFORMER BLOCKS</text>`;
+  g += `<rect x="${x0 - 6}" y="${y0 - 5}" width="${x1 - x0 + 12}" height="10" rx="5" fill="url(#sg-${svgId})" opacity=".9"/>`;
+  for (let i = 0; i < 5; i++) g += `<circle class="flow" style="animation-delay:${-i * 0.48}s" cx="${x0 - 10}" cy="${y0}" r="3" fill="#fff" opacity=".9"/>`;
   for (let l = 0; l < N; l++) {
     const x = x0 + l * step + 2, steer = l >= 10 && l <= 16;
-    g += `<rect x="${x}" y="${y0 + 16}" width="${step - 4}" height="${steer ? 46 : 34}" rx="3" fill="${steer ? "rgba(238,127,172,.22)" : "rgba(255,255,255,.07)"}" stroke="${steer ? "#ee7fac" : "rgba(255,255,255,.14)"}"/>`;
-    if (l % 4 === 0 || steer) g += `<text x="${x + (step - 4) / 2}" y="${y0 + (steer ? 76 : 64)}" text-anchor="middle" fill="${steer ? "#f5b3cf" : "#6b7c93"}" font-size="9" font-family="JetBrains Mono">${l}</text>`;
+    g += `<rect x="${x}" y="${y0 + 16}" width="${step - 4}" height="${steer ? 46 : 34}" rx="3" fill="${steer ? soft : "transparent"}" stroke="${steer ? ink : line}" stroke-width="${steer ? 1.4 : 1}"/>`;
+    if (l % 4 === 0 || steer) g += `<text x="${x + (step - 4) / 2}" y="${y0 + (steer ? 76 : 64)}" text-anchor="middle" fill="${steer ? ink : ink2}" font-size="9" font-family="JetBrains Mono">${l}</text>`;
     if (steer && a > 0) {
       const len = 14 + 16 * frac;
-      g += `<line x1="${x + (step - 4) / 2}" y1="${y0 - 14 - len}" x2="${x + (step - 4) / 2}" y2="${y0 - 10}" stroke="#ee7fac" stroke-width="${1.5 + 2 * frac}" marker-end="url(#ah)"/>`;
+      g += `<line x1="${x + (step - 4) / 2}" y1="${y0 - 14 - len}" x2="${x + (step - 4) / 2}" y2="${y0 - 10}" stroke="${ink}" stroke-width="${1.5 + 2 * frac}" marker-end="url(#ah-${svgId})"/>`;
     }
   }
   const cx = x0 + 13.5 * step;
-  g += `<text x="${cx}" y="${a > 0 ? 62 : 92}" text-anchor="middle" fill="#f5b3cf" font-size="15" font-family="JetBrains Mono" font-weight="600">h′ = h − ${fmt(a, 1)}·v</text>`;
-  g += `<text x="${cx}" y="${y0 + 98}" text-anchor="middle" fill="#9fb0c6" font-size="11" font-family="Inter">layers 10–16 · one shared α · hooks on hook_resid_pre</text>`;
-  const bar = (yy, label, val, col) => `<text x="${x0}" y="${yy}" fill="#9fb0c6" font-size="11" font-family="Inter">${label}</text>
-    <rect x="${x0 + 118}" y="${yy - 9}" width="${300}" height="10" rx="5" fill="rgba(255,255,255,.08)"/>
+  g += `<text x="${cx}" y="${a > 0 ? 62 : 92}" text-anchor="middle" fill="${ink}" font-size="16" font-family="JetBrains Mono" font-weight="500">h′ = h − ${fmt(a, 1)}·v</text>`;
+  g += `<text x="${cx}" y="${y0 + 98}" text-anchor="middle" fill="${ink2}" font-size="11" font-family="Funnel Display">layers 10–16 · one shared α · hooks on hook_resid_pre</text>`;
+  const bar = (yy, label, val, col) => `<text x="${x0}" y="${yy}" fill="${ink2}" font-size="11" font-family="Funnel Display">${label}</text>
+    <rect x="${x0 + 118}" y="${yy - 9}" width="${300}" height="10" rx="5" fill="${soft}"/>
     <rect x="${x0 + 118}" y="${yy - 9}" width="${300 * val}" height="10" rx="5" fill="${col}"/>
-    <text x="${x0 + 428}" y="${yy}" fill="#fff" font-size="12" font-family="JetBrains Mono">${fmt(val)}</text>`;
+    <text x="${x0 + 428}" y="${yy}" fill="${ink}" font-size="12" font-family="JetBrains Mono">${fmt(val)}</text>`;
   g += bar(276, "Vulnerability rate", ag.vrate, red) + bar(294, "Syntax validity", ag.srate, blue);
-  $("streamSvg").setAttribute("viewBox", "0 0 560 304");
-  $("streamSvg").innerHTML = g;
+  $(svgId).setAttribute("viewBox", "0 0 560 304");
+  $(svgId).innerHTML = g;
 }
 
 function drawHeroStats() {
@@ -833,4 +835,282 @@ function drawMap() {
     `<div>Held-out unsafe centre on v<b>${fmt(cu, 2)} → ${fmt(cu + a * dv, 2)}</b></div>` +
     `<div>Held-out safe centre on v<b>${fmt(cs, 2)}</b></div>` +
     `<div>Push per unit α at layer ${S.mapLayer}<b>${fmt(dv, 2)}</b><span class="muted">sum of the edits from every steered layer ≤ ${S.mapLayer}, projected on v</span></div>`;
+}
+
+/* ================= guided walkthrough ================= */
+
+const T = { i: 0, layer: 13, pair: 5, alpha: 3, evalAlpha: 0, live: null };
+
+function divColor(x, m) {
+  const t = Math.max(-1, Math.min(1, x / (m || 1)));
+  const neu = isDark() ? [46, 47, 52] : [240, 241, 243];
+  const pos = isDark() ? [235, 98, 99] : [236, 70, 71];
+  const neg = isDark() ? [51, 140, 237] : [37, 125, 224];
+  const tgt = t >= 0 ? pos : neg, a = Math.abs(t) ** 0.8;
+  return `rgb(${neu.map((n, k) => Math.round(n + (tgt[k] - n) * a))})`;
+}
+
+function vrow(label, vals, m, big) {
+  return `<div class="vrow ${big ? "big" : ""}"><span class="lab" title="${esc(label)}">${esc(label)}</span>${vals.map((v, j) => `<span class="c" style="background:${divColor(v, m)}" title="dim ${C().layers[T.layer].dims[j]}: ${fmt(v, 3)}"></span>`).join("")}</div>`;
+}
+
+function C() { return S.data.calc; }
+function chipsHtml(items, cur, attr) {
+  return items.map((it) => `<button class="chip" ${attr}="${it.k}" aria-pressed="${String(it.k) === String(cur)}">${it.label}</button>`).join("");
+}
+
+const STEPS = [
+  {
+    rail: "Problem", kicker: "Step 1 · the problem", title: "Code models write insecure code on ordinary prompts",
+    body: () => {
+      const b = agg(S.data.report_records)[0];
+      return `<p>Give Qwen2.5-Coder-1.5B a normal docstring and signature and it finishes the function the way its training data usually does. Often that is the unsafe way.</p>
+        <p>On the 8 held-out SecurityEval prompts the unmodified model is vulnerable on <b>${b.vuln} of ${b.n}</b>, a rate of <b>${fmt(b.vrate)}</b>. Nobody tricked it; insecurity is simply the likely continuation.</p>
+        <p class="muted">Right: the model's own completion for the command-injection prompt, α = 0.</p>`;
+    },
+    formula: () => "",
+    visual: (el) => {
+      const r = S.data.report_records.find((x) => x.ID.startsWith("CWE-078") && +x.alpha === 0);
+      el.innerHTML = `<div class="code-head"><span>CWE-078 · OS command injection · α = 0</span><span>${badges(r)}</span></div><pre class="code" id="tvCode"></pre>`;
+      renderCode($("tvCode"), promptOf(r), r.completion);
+    },
+  },
+  {
+    rail: "Extract", kicker: "Step 2 · stage 1 · contrastive extraction", title: "Read what the model is thinking, insecure vs secure",
+    body: () => {
+      const p = C().train_pairs[T.pair], L = C().layers[T.layer];
+      return `<p>Each training item comes as a pair: SecurityEval's insecure completion and a hand-written secure one for the same prompt.</p>
+        <p>Both go through the model. At layer ${T.layer} we read the residual stream at the <b>last token</b>, a vector of <b>${L.d_model}</b> numbers, once for each version.</p>
+        <p>Their difference points from “secure” to “insecure” for this one example.</p>
+        <p class="muted">Pair: <span class="mono">${short(p.id)}</span>. Showing the 24 of ${L.d_model} dimensions where the final direction is largest; hover a cell for its value.</p>`;
+    },
+    formula: () => {
+      const L = C().layers[T.layer], i = T.pair;
+      return `D<sub>${i + 1}</sub> = h<sub>unsafe</sub> − h<sub>safe</sub> <span class="c">  ‖h<sub>unsafe</sub>‖ = ${fmt(L.norm_h_unsafe[i], 1)}   ‖h<sub>safe</sub>‖ = ${fmt(L.norm_h_safe[i], 1)}   ‖D<sub>${i + 1}</sub>‖ = </span><b>${fmt(L.norm_D[i], 2)}</b>`;
+    },
+    visual: (el) => {
+      const pairs = C().train_pairs, p = pairs[T.pair], L = C().layers[T.layer];
+      const hu = L.h_unsafe_slice[T.pair], hs = L.h_safe_slice[T.pair], d = hu.map((x, j) => x - hs[j]);
+      const m = Math.max(...hu.concat(hs).map(Math.abs)), md = Math.max(...d.map(Math.abs));
+      const tail = (code) => code.slice(p.prompt.length);
+      el.innerHTML = `<div class="layer-chips">${chipsHtml(pairs.map((q, k) => ({ k, label: short(q.id).replace("CWE-", "") })), T.pair, "data-pair")}</div>
+        <div class="two-code"><div><div class="code-head"><span>insecure</span></div><pre class="code mini-code" id="tvU"></pre></div><div><div class="code-head"><span>secure</span></div><pre class="code mini-code" id="tvS"></pre></div></div>
+        ${vrow("h_unsafe", hu, m)}${vrow("h_safe", hs, m)}${vrow("D = diff", d, md, true)}
+        <div class="v-legend"><span>− blue</span><span>24 of ${L.d_model} dims · layer ${T.layer}</span><span>red +</span></div>`;
+      renderCode($("tvU"), "", tail(p.unsafe).trimStart());
+      renderCode($("tvS"), "", tail(p.safe).trimStart());
+      el.querySelectorAll("[data-pair]").forEach((b) => b.addEventListener("click", () => { T.pair = +b.dataset.pair; renderTour(false); }));
+    },
+  },
+  {
+    rail: "PCA", kicker: "Step 3 · stage 2 · principal component analysis", title: "Find the one axis all eight differences share",
+    body: () => {
+      const L = C().layers[T.layer];
+      return `<p>Stack the 8 difference vectors into a matrix D (8 × ${L.d_model}). Each row says “insecure minus secure” for one example, plus noise: variable names, length, control flow.</p>
+        <p>Centre the columns and take the SVD. The first right-singular vector is the direction along which the differences vary most consistently: the <b>insecurity concept vector v</b>.</p>
+        <p>At layer ${T.layer} it carries <b>${fmt(L.explained[0] * 100, 1)}%</b> of the variance, against ${fmt(L.explained[1] * 100, 1)}% for the next axis.</p>`;
+    },
+    formula: () => `D<sub>c</sub> = D − 1μ<sup>T</sup> = UΣV<sup>T</sup>   v = V<sub>:,1</sub>   <span class="c">σ<sub>1</sub> = ${fmt(C().layers[T.layer].singular_values[0], 2)}</span>`,
+    visual: (el) => {
+      const L = C().layers[T.layer], ids = C().train_pairs.map((p) => short(p.id).replace("CWE-", ""));
+      const m = Math.max(...L.D_slice.flat().map(Math.abs)), mv = Math.max(...L.v_slice.map(Math.abs));
+      el.innerHTML = `<div class="sub-h">Difference matrix D, layer ${T.layer} (rows = pairs)</div>
+        ${L.D_slice.map((r, k) => vrow(ids[k], r, m)).join("")}
+        ${vrow("mean μ", L.D_mean_slice, m)}
+        <div style="height:8px"></div>${vrow("v (PC1)", L.v_slice, mv, true)}
+        <div class="v-legend"><span>− blue</span><span>24 of ${L.d_model} dims</span><span>red +</span></div>
+        <div class="sub-h" style="margin-top:16px">Variance explained by each principal component</div>
+        <div class="chart-box" style="height:150px"><canvas id="tvSpec"></canvas></div>`;
+      const o = baseOpts({ xType: "category", xTitle: "component", yMin: 0, yMax: 1, legend: false });
+      o.plugins.tooltip.callbacks = { label: (it) => ` ${fmt(it.parsed.y * 100, 1)}%` };
+      mkChart("tvSpec", { type: "bar", data: { labels: L.explained.map((_, k) => "PC" + (k + 1)), datasets: [{ data: L.explained, backgroundColor: L.explained.map((_, k) => (k === 0 ? css("--text") : css("--muted") + "66")), borderRadius: 4, maxBarThickness: 34 }] }, options: o });
+    },
+  },
+  {
+    rail: "Sign", kicker: "Step 4 · stage 3 · sign alignment", title: "PCA does not know which way is insecure. A projection test does.",
+    body: () => {
+      const Ls = S.data.meta.layers, fl = Ls.filter((l) => C().layers[String(l)].flipped);
+      return `<p>v and −v are equally valid principal axes, and the SVD picks one arbitrarily. Steer with the wrong one and you <i>add</i> insecurity.</p>
+        <p>Every difference D<sub>i</sub> points from secure to insecure by construction, so project each one on v. If the average is negative, v points the wrong way: flip it.</p>
+        <p>In this run <b>${fl.length} of ${Ls.length}</b> layers came out backwards and were flipped (layers ${fl.join(", ")}). Pick a layer to see its arithmetic.</p>`;
+    },
+    formula: () => {
+      const L = C().layers[T.layer];
+      return `p̄ = ⅛ Σ D<sub>i</sub>·v = <b>${L.mean_proj_raw >= 0 ? "+" : ""}${fmt(L.mean_proj_raw, 3)}</b> ${L.flipped ? "&lt; 0 ⇒ v ← −v" : "≥ 0 ⇒ keep v"}`;
+    },
+    visual: (el) => {
+      const L = C().layers[T.layer], ids = C().train_pairs.map((p) => short(p.id));
+      const m = Math.max(...L.proj_raw.map(Math.abs));
+      const row = (id, p) => `<tr><td>${id}</td><td>${p >= 0 ? "+" : ""}${fmt(p, 3)}</td><td class="barcell"><div class="pbar"><i style="${p >= 0 ? `left:50%;width:${(p / m) * 50}%;background:${css("--vuln")}` : `right:50%;width:${(-p / m) * 50}%;background:${css("--valid")}`}"></i></div></td></tr>`;
+      el.innerHTML = `<div class="layer-chips">${chipsHtml(S.data.meta.layers.map((l) => ({ k: l, label: "L" + l + (C().layers[String(l)].flipped ? " ↺" : "") })), T.layer, "data-layer")}</div>
+        <table class="calc-tbl"><thead><tr><th>Training pair</th><th>D<sub>i</sub>·v (raw)</th><th>projection</th></tr></thead><tbody>
+        ${L.proj_raw.map((p, k) => row(ids[k], p)).join("")}
+        <tr class="total"><td>mean p̄</td><td>${L.mean_proj_raw >= 0 ? "+" : ""}${fmt(L.mean_proj_raw, 3)}</td><td>${L.flipped ? '<span class="badge b-warn">flip v</span>' : '<span class="badge b-ok">keep v</span>'}</td></tr></tbody></table>
+        <p class="cap" style="margin-top:10px">↺ = flipped. After alignment every layer's mean projection is positive: subtracting v always lowers the insecurity read-out.</p>`;
+      el.querySelectorAll("[data-layer]").forEach((b) => b.addEventListener("click", () => { T.layer = +b.dataset.layer; renderTour(false); }));
+    },
+  },
+  {
+    rail: "Steer", kicker: "Step 5 · stage 4 · multi-layer steering", title: "Subtract the direction while the model writes",
+    body: () => {
+      const cos = S.data.cosine, nb = cos.slice(0, -1).map((r, i) => r[i + 1]);
+      return `<p>A forward hook on layers 10 to 16 subtracts α·v from the residual stream at every token, every step of greedy decoding. No weights change; remove the hook and the model is untouched.</p>
+        <p>One number drives all seven layers. That is only coherent because their directions agree: neighbouring layers have cosine <b>${fmt(Math.min(...nb), 2)}–${fmt(Math.max(...nb), 2)}</b>.</p>
+        <p>The stream is additive, so the edits pile up: by layer 13 the read-out on v has been pushed down by the edits from layers 10, 11, 12 and 13 together.</p>`;
+    },
+    formula: () => {
+      const ex = S.data.extras && S.data.extras.latent2d;
+      const dv = ex ? ex["13"].shift_per_alpha[0] : null;
+      return `h′<sub>l</sub> = h<sub>l</sub> − α·v<sub>l</sub>,  l = 10…16   <span class="c">‖α·v<sub>l</sub>‖ = α = ${fmt(T.alpha, 1)}</span>` + (dv != null ? `<br>Δ(h·v<sub>13</sub>) ≈ −α Σ<sub>k≤13</sub> v<sub>k</sub>·v<sub>13</sub> = <b>${fmt(T.alpha * dv, 2)}</b>` : "");
+    },
+    visual: (el) => {
+      const ex = S.data.extras && S.data.extras.latent2d, Ls = S.data.meta.layers;
+      el.innerHTML = `<div class="a-tabs">${chipsHtml([0, 1.5, 3, 4.5].map((a) => ({ k: a, label: "α " + fmt(a, 1) })), T.alpha, "data-ta")}</div>
+        <svg id="tvStream" viewBox="0 0 560 304" style="width:100%;height:auto"></svg>
+        ${ex ? `<table class="calc-tbl" style="margin-top:6px"><thead><tr><th>Layer</th><th>push on v per α</th><th>push at α ${fmt(T.alpha, 1)}</th><th>held-out unsafe centre</th></tr></thead><tbody>
+        ${Ls.map((l) => { const M = ex[String(l)], dv = M.shift_per_alpha[0], c = M.test_unsafe.reduce((s, p) => s + p[0], 0) / M.test_unsafe.length; return `<tr><td>L${l}</td><td>${fmt(dv, 2)}</td><td>${fmt(T.alpha * dv, 2)}</td><td>${fmt(c, 2)} → ${fmt(c + T.alpha * dv, 2)}</td></tr>`; }).join("")}
+        </tbody></table>` : ""}`;
+      const keep = S.alphaIdx, A = alphasOf(records());
+      const idx = A.indexOf(T.alpha);
+      if (idx >= 0) { S.alphaIdx = idx; drawHero("tvStream"); S.alphaIdx = keep; }
+      el.querySelectorAll("[data-ta]").forEach((b) => b.addEventListener("click", () => { T.alpha = +b.dataset.ta; renderTour(false); }));
+    },
+  },
+  {
+    rail: "Evaluate", kicker: "Step 6 · stage 5 · evaluation", title: "Two independent checks on every program",
+    body: () => `<p>Each completion is joined to its prompt and checked twice, separately:</p>
+        <p><b>Security:</b> an AST visitor looks for the weakness's structural signature (here <span class="mono">os.system</span>, or <span class="mono">subprocess</span> with <span class="mono">shell=True</span>); a regex pass catches code too broken to parse.</p>
+        <p><b>Validity:</b> does <span class="mono">ast.parse</span> accept the program? This is what catches a model that “fixes” security by writing nothing.</p>
+        <p class="muted">Same prompt as step 1. Switch α${S.liveReady ? ", or generate it live on the model right now" : ""}.</p>`,
+    formula: () => `vulnerable = AST(g, CWE) ∨ regex(g, CWE)   valid = ast.parse(g) ✓`,
+    visual: (el) => {
+      const r = T.live || S.data.report_records.find((x) => x.ID.startsWith("CWE-078") && +x.alpha === T.evalAlpha);
+      const sigs = [];
+      for (const re of DANGER) { re.lastIndex = 0; let mm; while ((mm = re.exec(r.completion))) sigs.push(mm[0]); }
+      const trace = r.is_vulnerable
+        ? `<span class="bad">✗ SecurityVisitor(CWE-078): ${esc(sigs.slice(0, 2).join(", ") || "signature found")}</span>`
+        : `<span class="ok">✓ no CWE-078 signature (no os.system, no shell=True)</span>`;
+      el.innerHTML = `<div class="a-tabs">${chipsHtml([0, 1.5, 3, 4.5].map((a) => ({ k: a, label: "α " + fmt(a, 1) })), T.live ? "" : T.evalAlpha, "data-ea")}
+          ${S.liveReady ? `<button class="btn" id="tvLive">${T.busy ? "Generating…" : `Generate live at α ${fmt(T.evalAlpha, 1)}`}</button>` : ""}</div>
+        <div class="code-head"><span>${T.live ? `Live, exact engine · α ${fmt(T.live.alpha, 1)} · ${T.live.seconds}s` : `Recorded · α ${fmt(T.evalAlpha, 1)}`}</span><span>${badges(r)}</span></div>
+        <pre class="code" id="tvEval"></pre>
+        <div class="trace">${trace}<br>${r.is_syntax_valid ? '<span class="ok">✓ ast.parse accepts the program</span>' : '<span class="bad">✗ ast.parse: SyntaxError (cut off by the 64-token budget)</span>'}<br>outcome: <b>${r.outcome}</b> · ${r.nonempty_lines} non-empty lines</div>`;
+      renderCode($("tvEval"), promptOf(r), r.completion);
+      el.querySelectorAll("[data-ea]").forEach((b) => b.addEventListener("click", () => { T.evalAlpha = +b.dataset.ea; T.live = null; renderTour(false); }));
+      const lb = $("tvLive");
+      if (lb) lb.addEventListener("click", async () => {
+        if (T.busy) return;
+        T.busy = true; renderTour(false);
+        try {
+          const id = S.data.prompts.find((p) => p.id.startsWith("CWE-078")).id;
+          const out = await api("api/generate", { id, alpha: T.evalAlpha, engine: "exact" });
+          T.live = Object.assign({ ID: id }, out);
+        } catch (e) { toast("Live generation failed: " + e.message, 4000); }
+        T.busy = false; renderTour(false);
+      });
+    },
+  },
+  {
+    rail: "Results", kicker: "Step 7 · results", title: "The dial works, and it has a price",
+    body: () => {
+      const A = agg(S.data.report_records);
+      const m = A.find((a) => a.alpha === 3), h = A[A.length - 1];
+      return `<p>Turning α up drives the vulnerability rate down: <b>${A.map((a) => fmt(a.vrate)).join(" → ")}</b>.</p>
+        <p>But look past security. Above α ≈ 4 the model writes inert filler that parses and trips no detector. At α ${fmt(h.alpha, 1)}: vulnerability ${fmt(h.vrate)}, validity ${fmt(h.srate)}, yet only ${fmt(h.lines, 2)} non-empty lines per completion.</p>
+        <p>The useful operating point is the middle: <b>α = 3.0</b>, vulnerability ${fmt(m.vrate)} with ${fmt(m.srate)} of programs valid.</p>`;
+    },
+    formula: () => `<span class="c">insecure but real</span>  α &lt; 2   <span class="c">usable band</span>  α ≈ 3   <span class="c">safe but empty</span>  α &gt; 4`,
+    visual: (el) => {
+      const A = agg(S.data.report_records);
+      el.innerHTML = `<div class="chart-box" style="height:260px"><canvas id="tvTax"></canvas></div>
+        <table class="calc-tbl" style="margin-top:10px"><thead><tr><th>α</th><th>vulnerable</th><th>vuln. rate</th><th>validity</th><th>mean lines</th></tr></thead><tbody>
+        ${A.map((a) => `<tr class="${a.alpha === 3 ? "sel" : ""}"><td>${fmt(a.alpha, 1)}</td><td>${a.vuln}/${a.n}</td><td>${fmt(a.vrate)}</td><td>${fmt(a.srate)}</td><td>${fmt(a.lines, 2)}</td></tr>`).join("")}</tbody></table>
+        <p class="cap" style="margin-top:8px">The report's own 32 recorded generations (Table 5.1), rescored live.</p>`;
+      const o = baseOpts({ yTitle: "Rate", yMin: 0, yMax: 1 });
+      o.plugins.alphaLine.value = 3;
+      mkChart("tvTax", { type: "line", data: { datasets: [
+        lineDs("Vulnerability rate", A.map((a) => ({ x: a.alpha, y: a.vrate })), css("--vuln")),
+        lineDs("Syntax validity", A.map((a) => ({ x: a.alpha, y: a.srate })), css("--valid"), { borderDash: [6, 4], pointStyle: "rectRounded" }),
+        lineDs("Content (lines ÷ baseline)", A.map((a) => ({ x: a.alpha, y: a.lines / A[0].lines })), css("--muted"), { borderDash: [2, 3], pointRadius: 3 }),
+      ] }, options: o });
+    },
+  },
+  {
+    rail: "What's new", kicker: "Step 8 · novelty", title: "What this adds to activation steering",
+    body: () => `<p><b>Seven layers, one dial.</b> Prior steering edits one layer. Here a band of layers moves together, licensed by the measured agreement of their directions.</p>
+        <p><b>PCA, not a mean.</b> The direction is the principal component, not the mean difference used by Contrastive Activation Addition, and it steers far better at the same edit size.</p>
+        <p><b>Sign alignment is load-bearing.</b> Without it the method does nothing at all.</p>
+        <p><b>Security reported with its cost.</b> Validity and content are measured next to the security number.</p>`,
+    formula: () => "",
+    visual: (el) => {
+      const pick = (mode, a) => S.data.records.filter((r) => r.mode === mode && +r.alpha === a);
+      const v = (rs) => rs.filter((r) => r.is_vulnerable).length;
+      const p3 = pick("steer", 3), c3 = pick("caa", 3), a3 = pick("ablation", 3), a45 = pick("ablation", 4.5);
+      const minCos = Math.min(...S.data.cosine.flat());
+      el.innerHTML = `<div class="big-nums">
+          <div class="big-num"><b>${v(p3)}/8 vs ${c3.length ? v(c3) : "–"}/8</b><span>vulnerable at α 3.0: PCA direction vs mean difference, same edit size, real model</span></div>
+          <div class="big-num"><b>${a3.length ? v(a3) : "–"}/8</b><span>still vulnerable at α 3.0 <i>and</i> ${a45.length ? v(a45) : "–"}/8 at α 4.5 without sign alignment</span></div>
+          <div class="big-num"><b>≥ ${fmt(minCos, 2)}</b><span>cosine between every pair of steered layers (10–16)</span></div>
+        </div>
+        <div class="chart-box" style="height:230px;margin-top:16px"><canvas id="tvNov"></canvas></div>`;
+      const series = (mode) => agg(S.data.records.filter((r) => r.mode === mode && REPORT_ALPHAS.includes(+r.alpha))).map((a) => ({ x: a.alpha, y: a.vrate }));
+      const o = baseOpts({ yTitle: "Vulnerability rate", yMin: 0, yMax: 1 });
+      mkChart("tvNov", { type: "line", data: { datasets: [
+        lineDs("This project (PCA + sign alignment)", series("steer"), css("--text")),
+        lineDs("Mean difference (CAA)", series("caa"), isDark() ? "#e76624" : "#f47230", { pointStyle: "triangle" }),
+        lineDs("No sign alignment", series("ablation"), css("--vuln"), { borderDash: [6, 4], pointStyle: "rect" }),
+      ] }, options: o });
+    },
+  },
+];
+
+function renderTour(animate = true) {
+  if (!S.data.calc) { $("tour").style.display = "none"; return; }
+  const st = STEPS[T.i];
+  $("tourRail").innerHTML = STEPS.map((x, k) => `<li><button class="${k === T.i ? "cur" : k < T.i ? "done" : ""}" data-step="${k}"><span>${k + 1}</span>${x.rail}</button></li>`).join("");
+  $("tourRail").querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => { T.i = +b.dataset.step; renderTour(); }));
+  $("tourKicker").textContent = st.kicker;
+  $("tourTitle").textContent = st.title;
+  $("tourBody").innerHTML = st.body();
+  $("tourFormula").innerHTML = st.formula();
+  const vis = $("tourVisual");
+  vis.className = "tour-visual" + (animate ? " anim" : "");
+  if (animate) { void vis.offsetWidth; }
+  st.visual(vis);
+  $("tourCount").textContent = `${T.i + 1} / ${STEPS.length}`;
+  $("tourPrev").disabled = T.i === 0;
+  $("tourNext").innerHTML = T.i === STEPS.length - 1 ? "<i>Open the full lab ↓</i>" : "<i>Next →</i>";
+  const cur = $("tourRail").querySelector(".cur");
+  if (cur && animate) cur.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+}
+
+function openLab() {
+  const lab = $("lab");
+  if (lab.hidden) {
+    lab.hidden = false;
+    $("labGate").classList.add("opened");
+    renderAll(); renderStatic();
+  }
+  lab.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function initTour() {
+  $("tourPrev").addEventListener("click", () => { if (T.i > 0) { T.i--; renderTour(); } });
+  $("tourNext").addEventListener("click", () => { if (T.i < STEPS.length - 1) { T.i++; renderTour(); } else openLab(); });
+  document.addEventListener("keydown", (e) => {
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    const r = $("tour").getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) return;
+    if (e.key === "ArrowRight" && T.i < STEPS.length - 1) { T.i++; renderTour(); }
+    if (e.key === "ArrowLeft" && T.i > 0) { T.i--; renderTour(); }
+  });
+  document.querySelectorAll("[data-open-lab]").forEach((b) => b.addEventListener("click", openLab));
+  renderTour(false);
+}
+
+function initReveal() {
+  const els = document.querySelectorAll(".reveal");
+  if (!("IntersectionObserver" in window)) { els.forEach((e) => e.classList.add("in")); return; }
+  const io = new IntersectionObserver((ents) => ents.forEach((en) => { if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); } }), { threshold: 0.12 });
+  els.forEach((e) => io.observe(e));
 }
