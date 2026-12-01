@@ -2,7 +2,8 @@
 
     python precompute_fix.py            # all 8 held-out tasks + the hand-written examples
 
-Runs the server's own search (server.run_fix_batch: one greedy batch over FIX_GRID, then the
+Runs the server's own search (server.run_fix_batch: one greedy batch over FIX_GRID on all layers
+and FIX_LATE_GRID on the late layers, then the
 seeded sample batch when no greedy candidate passes) with the default dials (all 8 training
 pairs, sign alignment on, layers 10-16) and appends each batch to artifacts/gen_cache.jsonl
 under server._fix_key, the key the live server looks up. Prints the verdict for every task and
@@ -75,12 +76,13 @@ def main():
                     batch = server.run_fix_batch(model, tok, kind, prompt, vectors, layers)
                     f.write(json.dumps({"k": key, "c": json.dumps(batch)}) + "\n")
                     f.flush()
-                rows = server.fix_batch_rows(kind)
-                for (alpha, i), raw, fin in zip(rows, batch["raws"], batch["finished"]):
+                rows = server.fix_batch_rows(kind, layers)
+                for (alpha, i, ls), raw, fin in zip(rows, batch["raws"], batch["finished"]):
                     chk = repair.check(prompt, repair.truncate(raw), cwe, finished=repair.ended(raw, fin))
                     if alpha > 0 and chk["verified"] and verdict is None:
-                        verdict = f"{kind} alpha {alpha:g}" + (f" sample {i + 1}" if i is not None else "")
-                        found = {"kind": kind, "alpha": alpha, "sample": i}
+                        verdict = (f"{kind} alpha {alpha:g} layers {ls[0]}-{ls[-1]}"
+                                   + (f" sample {i + 1}" if i is not None else ""))
+                        found = {"kind": kind, "alpha": alpha, "sample": i, "layers": ls}
                 print(f"{tid:24s} {kind:6s} {time.time() - t:6.1f}s  fix: {verdict}", flush=True)
                 if verdict:
                     break

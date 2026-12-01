@@ -366,19 +366,22 @@ async def _generate(req: GenerateRequest):
 
 
 # ---- "Find a verified fix": steering + verification, searched in two batched stages ----
-# Stage 1 (greedy): the whole alpha grid, plus the unsteered baseline (alpha 0), in ONE batched
-#   generation (one row per alpha), with stop sequences at the end of the function.
+# Stage 1 (greedy): the whole alpha grid on all chosen layers, the late-layer grid on the last
+#   FIX_LATE_N chosen layers only, plus the unsteered baseline (alpha 0), in ONE batched
+#   generation (one row per alpha and layer group), with stop sequences at the end of the function.
 # Stage 2 (sampled, only if stage 1 found nothing): FIX_SAMPLES candidates per alpha, sampled at
 #   FIX_TEMP with a fixed torch seed (FIX_SEED) so the same input always gets the same candidates.
 # Every candidate is real model output, cut at the end of the function and graded by
 # lis.repair.check (no detector hit, valid Python, real code). The first that passes is the fix.
 FIX_GRID = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0]
+FIX_LATE_GRID = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0]
+FIX_LATE_N = 4                   # late layer group: the last 4 chosen layers (13-16 by default)
 FIX_SAMPLE_ALPHAS = [1.0, 1.5, 2.0, 2.5]
 FIX_SAMPLES = 4
 FIX_TEMP = 0.7
 FIX_SEED = 0
 FIX_MAX_NEW = 128
-FIX_METHOD = {"version": 2, "grid": FIX_GRID, "sample_alphas": FIX_SAMPLE_ALPHAS, "samples": FIX_SAMPLES,
+FIX_METHOD = {"version": 2, "grid": FIX_GRID, "late_grid": FIX_LATE_GRID, "late_layers": FIX_LATE_N, "sample_alphas": FIX_SAMPLE_ALPHAS, "samples": FIX_SAMPLES,
               "temperature": FIX_TEMP, "seed": FIX_SEED, "max_new_tokens": FIX_MAX_NEW}
 FIX_MAX_PER_CLIENT = 2           # fix searches are CPU-heavy: at most this many in flight per client
 FIX_INFLIGHT = defaultdict(int)
@@ -396,30 +399,37 @@ class FixRequest(BaseModel):
     background: bool = False
 
 
+def _late(layers):
+    return layers[-FIX_LATE_N:] if len(layers) > FIX_LATE_N else []
+
+
 def _fix_key(kind, prompt, layers, sign, exclude):
     """Cache key for one batch, built with _ckey so precompute_fix.py and the server agree."""
     if kind == "greedy":
-        engine = "fix-v2-greedy:" + ",".join(f"{a:g}" for a in [0.0] + FIX_GRID)
+        engine = ("fix-v3-greedy:" + ",".join(f"{a:g}" for a in [0.0] + FIX_GRID)
+                  + (":late:" + ",".join(f"{a:g}" for a in FIX_LATE_GRID) if _late(layers) else ""))
     else:
         engine = (f"fix-v2-sample:{','.join(f'{a:g}' for a in FIX_SAMPLE_ALPHAS)}:n{FIX_SAMPLES}"
                   f":t{FIX_TEMP:g}:s{FIX_SEED}")
     return _ckey(engine, prompt, 0.0, layers, sign, exclude, FIX_MAX_NEW)
 
 
-def fix_batch_rows(kind):
-    """(alpha, sample index or None) for each row of a batch, in row order."""
+def fix_batch_rows(kind, layers):
+    """(alpha, sample index or None, steered layers) for each row of a batch, in row order."""
     if kind == "greedy":
-        return [(a, None) for a in [0.0] + FIX_GRID]
-    return [(a, i) for a in FIX_SAMPLE_ALPHAS for i in range(FIX_SAMPLES)]
+        return ([(a, None, layers) for a in [0.0] + FIX_GRID]
+                + [(a, None, _late(layers)) for a in (FIX_LATE_GRID if _late(layers) else [])])
+    return [(a, i, layers) for a in FIX_SAMPLE_ALPHAS for i in range(FIX_SAMPLES)]
 
 
 def run_fix_batch(model, tok, kind, prompt, vectors, layers):
     """Generate one batch (no caching); used by the server and by precompute_fix.py.
     Returns {"raws": [...], "finished": [...]} in row order."""
-    rows = fix_batch_rows(kind)
+    rows = fix_batch_rows(kind, layers)
     if kind == "greedy":
-        raws, fin = generate_hf_many(model, tok, prompt, [a for a, _ in rows], vectors, layers, FIX_MAX_NEW,
-                                     stop_strings=repair.STOP_STRINGS, return_finished=True)
+        raws, fin = generate_hf_many(model, tok, prompt, [a for a, _, _ in rows], vectors, layers, FIX_MAX_NEW,
+                                     stop_strings=repair.STOP_STRINGS, return_finished=True,
+                                     row_layers=[ls for _, _, ls in rows])
     else:
         raws, fin = generate_hf_many(model, tok, prompt, FIX_SAMPLE_ALPHAS, vectors, layers, FIX_MAX_NEW,
                                      n=FIX_SAMPLES, temperature=FIX_TEMP, seed=FIX_SEED,
@@ -439,9 +449,9 @@ async def _fix_stage(kind, prompt, cwe, layers, sign, exclude, vectors):
         _cache_put(key, json.dumps(batch))
     secs = round(time.time() - t, 2)
     out = []
-    for (alpha, i), raw, fin in zip(fix_batch_rows(kind), batch["raws"], batch["finished"]):
+    for (alpha, i, ls), raw, fin in zip(fix_batch_rows(kind, layers), batch["raws"], batch["finished"]):
         completion = repair.truncate(raw)
-        c = {"alpha": alpha, "kind": kind, "sample": i, "engine": "fast", "cached": cached,
+        c = {"alpha": alpha, "kind": kind, "sample": i, "layers": ls, "engine": "fast", "cached": cached,
              "completion": completion, "full_code": prompt + completion, "seconds": secs}
         c.update(repair.check(prompt, completion, cwe, finished=repair.ended(raw, fin)))
         c["outcome"] = classify_outcome(c["is_vulnerable"], c["is_syntax_valid"], completion)
