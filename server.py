@@ -47,7 +47,8 @@ RESULTS_PATH = os.path.join(WEB, "data", "results.json")
 app = FastAPI(title="Latent Immune System")
 WORKERS = int(os.environ.get("LIS_WORKERS", "1"))
 # Admission control for a public link: bounded work in flight, overall and per client.
-MAX_INFLIGHT = int(os.environ.get("LIS_MAX_INFLIGHT", str(max(8, WORKERS * 3))))
+# At least one full 32-run sweep plus its meter readings must fit, whatever the worker count.
+MAX_INFLIGHT = int(os.environ.get("LIS_MAX_INFLIGHT", str(max(40, WORKERS * 3))))
 MAX_PER_CLIENT = int(os.environ.get("LIS_MAX_PER_CLIENT", "40"))
 INFLIGHT = {"total": 0, "by_client": defaultdict(int)}
 JOBS = {}            # job id -> {"task", "client", "created"}
@@ -180,8 +181,9 @@ def _release(client):
 
 
 def _gc_jobs():
+    """Drop results JOB_TTL seconds after they finished (not after they were queued)."""
     now = time.time()
-    for jid in [j for j, v in JOBS.items() if v["task"].done() and now - v["created"] > JOB_TTL]:
+    for jid in [j for j, v in JOBS.items() if v.get("finished") and now - v["finished"] > JOB_TTL]:
         JOBS.pop(jid, None)
 
 
@@ -208,13 +210,16 @@ async def submit(req: SubmitRequest, request: Request):
                 return await _generate(j)
             finally:
                 _release(client)
-        JOBS[jid] = {"task": asyncio.create_task(run()), "client": client, "created": time.time()}
+        task = asyncio.create_task(run())
+        JOBS[jid] = {"task": task, "client": client, "created": time.time(), "finished": None}
+        task.add_done_callback(lambda _t, jid=jid: JOBS.get(jid, {}).__setitem__("finished", time.time()) if jid in JOBS else None)
         ids.append(jid)
     return {"ids": ids}
 
 
 @app.get("/api/jobs")
 async def jobs(ids: str):
+    _gc_jobs()
     out = {}
     for jid in ids.split(",")[:64]:
         v = JOBS.get(jid)
