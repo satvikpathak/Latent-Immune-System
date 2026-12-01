@@ -6,6 +6,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PORT="${LIS_PORT:-7860}"
 PY=.venv/bin/python
+# Exactness: use the same bf16 math kernels as an ordinary AVX2 laptop, so greedy decoding
+# reproduces the report's recorded generations token for token on any x86 CPU.
+export ONEDNN_MAX_CPU_ISA=AVX2 ATEN_CPU_CAPABILITY=avx2
+# Exact-engine worker processes (each holds one model copy, ~4 GB RAM).
+CORES=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+export LIS_WORKERS="${LIS_WORKERS:-$([ "$CORES" -ge 32 ] && echo 8 || echo 1)}" LIS_THREADS="${LIS_THREADS:-4}"
 
 if [ ! -x "$PY" ]; then
   echo "==> First run: creating .venv and installing dependencies"
@@ -22,7 +28,8 @@ fi
 
 if [ ! -f artifacts/steering_state.npz ] || [ ! -f web/data/results.json ]; then
   echo "==> No fitted vectors yet: running the full pipeline (takes a while on CPU)"
-  "$PY" run_pipeline.py
+  "$PY" run_pipeline.py --workers "$LIS_WORKERS" --threads "$LIS_THREADS"
+  "$PY" run_extras.py --workers "$LIS_WORKERS" --threads "$LIS_THREADS"
 fi
 
 cleanup() { kill ${SERVER_PID:-} ${TUNNEL_PID:-} 2>/dev/null || true; }
