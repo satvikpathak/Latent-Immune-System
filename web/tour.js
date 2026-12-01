@@ -127,7 +127,7 @@ function needLive() {
 
 /* ---------- fix-my-code helpers ---------- */
 /* Must match FIX_* in server.py (shown in the step text; the server's reply carries its own copy). */
-const FIX_DEFAULT = { version: 2, grid: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3], sample_alphas: [1, 1.5, 2, 2.5], samples: 4 };
+const FIX_DEFAULT = { version: 2, grid: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3], late_grid: [1, 1.5, 2, 2.5, 3, 3.5, 4], late_layers: 4, sample_alphas: [1, 1.5, 2, 2.5], samples: 4 };
 /* The live server reports its search in /api/health; an older server (no report) runs the old
    one-pass search, so the page describes that one and makes no claims from fix_examples.json. */
 const fixLegacy = () => S.live && !(S.fixMethod && S.fixMethod.version === 2);
@@ -227,12 +227,16 @@ function fixChip(c) {
     : !c.is_syntax_valid ? "not valid Python" : c.cut_off ? "cut off at the token limit" : c.undefined && c.undefined.length ? "calls undefined " + c.undefined.join(", ") : "no real code";
   const tag = c.verified ? "✓ fix" : c.is_vulnerable || (c.stricter && c.stricter.length) ? "unsafe" : !c.is_syntax_valid ? "invalid" : c.cut_off ? "cut off" : "no real code";
   const cls = c.verified ? "ok" : tag === "unsafe" ? "bad" : "warn";
-  return `<span class="tried-chip ${cls}" title="${esc(why)}">α ${fmt(c.alpha, 1)}${c.kind === "sample" ? ` #${c.sample + 1}` : ""} · ${tag}</span>`;
+  return `<span class="tried-chip ${cls}" title="${esc(why)}">α ${fmt(c.alpha, 2)}${c.kind === "sample" ? ` #${c.sample + 1}` : ""} · ${tag}</span>`;
 }
+const layerSpan = (ls) => (ls && ls.length ? (ls.length > 1 ? `layers ${ls[0]}-${ls[ls.length - 1]}` : `layer ${ls[0]}`) : "");
 function fixTried(tried) {
   const g = tried.filter((c) => c.kind !== "sample"), s = tried.filter((c) => c.kind === "sample");
+  const wide = Math.max(0, ...g.map((c) => (c.layers ? c.layers.length : 0)));
+  const ga = g.filter((c) => !c.layers || c.layers.length === wide), gl = g.filter((c) => c.layers && c.layers.length < wide);
   return `<div class="sub-h wide-h" style="margin-top:16px">Every candidate tried</div>
-    <div class="cap" style="margin:0 0 6px">Greedy, one per strength</div><div class="tried">${g.map(fixChip).join("")}</div>
+    <div class="cap" style="margin:0 0 6px">Greedy, one per strength${ga[0] && ga[0].layers ? ", " + layerSpan(ga[0].layers) : ""}</div><div class="tried">${ga.map(fixChip).join("")}</div>
+    ${gl.length ? `<div class="cap" style="margin:10px 0 6px">Greedy, late ${layerSpan(gl[0].layers)} only</div><div class="tried">${gl.map(fixChip).join("")}</div>` : ""}
     ${s.length ? `<div class="cap" style="margin:10px 0 6px">Sampled, ${FIX_METHOD.samples} per strength (seed 0)</div><div class="tried">${s.map(fixChip).join("")}</div>` : ""}
     <p class="cap" style="margin-top:8px">Hover a chip for the reason. Candidates are real model output, cut at the end of the function; nothing is edited by hand.</p>`;
 }
@@ -441,8 +445,8 @@ const TSTEPS = [
   {
     rail: "Fix my code", kicker: "Step 7 · try it on any code", title: "Give it unsafe code, get a verified fix",
     plain: `Pick an unsafe snippet (or paste your own). The checker grades it, and the <b>insecurity meter</b> shows how “unsafe” the AI itself thinks it is. Then the AI keeps your function's name and description and rewrites the body. The steered rewrite is only shown as a fix once it passes all three checks: <b>no unsafe pattern, valid Python, and real code</b>.`,
-    body: () => fixLegacy() ? `<p><b>Find a verified fix</b> tries the steering strength from low to high (α 0.5, 1, 1.5 … 3) and stops at the first rewrite that passes every check. Each attempt is listed underneath, so nothing is hidden.</p>` : `<p><b>Find a verified fix</b> searches over steering strengths and candidates: first one rewrite at every α ${fixRange(FIX_METHOD.grid)} (greedy, all in one batch); if none passes, ${FIX_METHOD.samples} sampled rewrites at each α ${fixRange(FIX_METHOD.sample_alphas)} (fixed seed, so the same code always gets the same candidates). The first that passes every check is the fix, and every attempt is listed underneath. <b>No unsafe pattern</b> means the report's checker plus stricter rules for patterns it misses (e.g. <span class="mono">os.popen</span>, unchecked redirects, stdlib XML parsers).</p>`,
-    formula: () => fixLegacy() ? `fix = first α in 0.5 … 3 with  ¬unsafe ∧ valid ∧ real code` : `fix = first candidate (α ${fixRange(FIX_METHOD.grid)} greedy, then ${FIX_METHOD.samples} samples × α ${fixRange(FIX_METHOD.sample_alphas)}) with ¬unsafe ∧ valid ∧ real code`,
+    body: () => fixLegacy() ? `<p><b>Find a verified fix</b> tries the steering strength from low to high (α 0.5, 1, 1.5 … 3) and stops at the first rewrite that passes every check. Each attempt is listed underneath, so nothing is hidden.</p>` : `<p><b>Find a verified fix</b> searches over steering strengths and candidates: first one greedy rewrite at every α ${fixRange(FIX_METHOD.grid)} on all steered layers (steps of 0.25) and at α ${fixRange(FIX_METHOD.late_grid)} on the last ${FIX_METHOD.late_layers} layers only, all in one batch; if none passes, ${FIX_METHOD.samples} sampled rewrites at each α ${fixRange(FIX_METHOD.sample_alphas)} (fixed seed, so the same code always gets the same candidates). The first that passes every check is the fix, and every attempt is listed underneath. <b>No unsafe pattern</b> means the report's checker plus stricter rules for patterns it misses (e.g. <span class="mono">os.popen</span>, unchecked redirects, stdlib XML parsers).</p>`,
+    formula: () => fixLegacy() ? `fix = first α in 0.5 … 3 with  ¬unsafe ∧ valid ∧ real code` : `fix = first candidate (greedy: α ${fixRange(FIX_METHOD.grid)} all layers, α ${fixRange(FIX_METHOD.late_grid)} late layers; then ${FIX_METHOD.samples} samples × α ${fixRange(FIX_METHOD.sample_alphas)}) with ¬unsafe ∧ valid ∧ real code`,
     tries: () => [`Pick <b>SQL injection</b> and press <b>Find a verified fix</b>: your code builds the query by pasting in user input; the steered rewrite uses a parameterised query.`, `Try another example, then paste your own function (keep the <span class="mono">def</span> line and its description).`, `<b>Harder cases</b> are examples where no candidate passed: the page says so instead of showing a broken rewrite.`],
     visual: (el) => {
       loadFixKnown();
@@ -471,7 +475,7 @@ const TSTEPS = [
         <div class="fix-grid">
           ${fixPane("1 · your code", "what you gave it", r.input.outcome ? r.input : null, r.input.meter, r.snap, "fx0", false, true)}
           ${fixPane("2 · AI rewrite, no steering", "α 0", r.baseline, r.baseline && r.baseline.meter, r.snap, "fx1", !r.done)}
-          ${r.chosen ? fixPane("3 · steered rewrite", `verified fix at α ${fmt(r.chosen.alpha, 1)} · ${r.chosen.kind === "sample" ? `sample ${r.chosen.sample + 1} of ${r.method.samples}` : "greedy"}`, r.chosen, r.chosen.meter, r.snap, "fx2", false)
+          ${r.chosen ? fixPane("3 · steered rewrite", `verified fix at α ${fmt(r.chosen.alpha, 2)} · ${r.chosen.kind === "sample" ? `sample ${r.chosen.sample + 1} of ${r.method.samples}` : "greedy"}${r.chosen.layers ? " · " + layerSpan(r.chosen.layers) : ""}`, r.chosen, r.chosen.meter, r.snap, "fx2", false)
             : `<div class="pane"><div class="pane-title">3 · steered rewrite <span class="pane-sub">${r.done ? "no verified fix" : "searching…"}</span></div>
                ${r.done ? `<div class="verdict warn">${r.tried ? `None of the ${r.tried.length} steered candidates passed all three checks for this code, so there is no fix to show. Every attempt is listed below.` : "The search did not finish."}</div>`
                  : `<div class="pane-badges"><span class="badge b-neutral">${r.stage === "sample" ? `no greedy fix; sampling ${FIX_METHOD.samples * FIX_METHOD.sample_alphas.length} more candidates…` : `trying α ${fixRange(FIX_METHOD.grid)}…`}</span></div>`}</div>`}
