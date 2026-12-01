@@ -98,20 +98,21 @@ deploy/            Always-on serve and tunnel scripts
 steer_alignment.py Original notebook script (kept for reference; printed in the report)
 ```
 
-## Fixes compared with the original notebook
+## Implementation notes
 
-1. **Held-out safe activations were copies of the unsafe ones.** The notebook had safe bodies only for
-   the 8 training prompts, so for held-out prompts it fell back to the insecure reference. In Fig. 5.7 /
-   5.8 the "test safe" points were the "test unsafe" points, so the figure could not show generalisation.
-   `lis/data.py` adds safe versions of the 8 held-out prompts, used only for the latent-space analysis
-   (never in the fit or the sweep). The lab can switch between the corrected view and the original one.
-2. **The Section 5.10 ablation was never run.** It is now run for real.
-3. **The per-prompt matrix, content-collapse statistics and grouped analyses** existed only in the
-   report text. They are now computed from the records.
-4. **Hard-coded `./model_weights` path.** The model loads from the Hugging Face hub (or `LIS_MODEL_PATH`).
-5. **TransformerLens 4 removed `HookedTransformer`.** Pinned to `<4`.
-6. Activations for all seven layers come from one forward pass per text, stopped after layer 16. The
-   values are the same as the one-layer-at-a-time loop.
+1. **Held-out safe references.** The latent-space analysis (Fig. 5.7 / 5.8) compares held-out
+   insecure and secure activations, so `lis/data.py` includes a secure version of each of the 8
+   held-out prompts. They are used only for that analysis, never in the fit or the sweep.
+2. **Section 5.10 ablation** is run as a real sweep with the raw PCA signs.
+3. **Per-prompt matrix, content-collapse statistics and grouped analyses** are computed from the
+   per-generation records.
+4. **Model path.** The model loads from the Hugging Face hub (or `LIS_MODEL_PATH`).
+5. **TransformerLens** is pinned below 4 (version 4 removed `HookedTransformer`).
+6. Activations for all seven layers come from one forward pass per text, stopped after layer 16;
+   the values are the same as a one-layer-at-a-time loop.
+7. **In-browser PCA.** The walkthrough refits stages 2-3 in the browser from `web/data/acts.json`
+   (activations rounded to 3 decimals), and the live server refits them the same way when training
+   pairs are left out.
 
 The detector (Listing B.1), the training safe completions (Listing A.1), the split, the layer band,
 the hook point, greedy decoding, the 64-token cap and seed 42 are unchanged.
