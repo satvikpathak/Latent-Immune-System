@@ -152,15 +152,18 @@ function splitForRewrite(code) {
   // decoding depends on that.
   return { prompt: lines.slice(0, end + 1).join("\n"), original: lines.slice(end + 1).join("\n") };
 }
-function meterFrac(x) {
-  const A = TS.acts.data[String(DIAL.layer)], v = fit(DIAL.layer).v;
+function meterFrac(x, snap) {
+  const layer = snap ? snap.layer : DIAL.layer;
+  const A = TS.acts.data[String(layer)], v = snap ? snap.v : fit(layer).v;
   const mean = (rows) => rows.reduce((s, r) => s + dot(r, v), 0) / rows.length;
   const lo = mean(A.train_safe), hi = mean(A.train_unsafe);
   return { f: Math.max(0, Math.min(1, (x - lo) / ((hi - lo) || 1))), lo, hi };
 }
-function meterHtml(label, proj) {
+function meterSnap() { return { layer: DIAL.layer, v: fit(DIAL.layer).v }; }
+function meterHtml(label, proj, snap) {
   if (proj == null) return "";
-  const x = proj[String(DIAL.layer)], m = meterFrac(x);
+  const layer = snap ? snap.layer : DIAL.layer;
+  const x = proj[String(layer)], m = meterFrac(x, snap);
   return `<div class="meter"><div class="meter-top"><span>${label}</span><span class="mono">${fmt(x, 2)}</span></div>
     <div class="meter-bar"><i style="left:${m.f * 100}%"></i></div>
     <div class="meter-ends"><span>looks safe to the AI</span><span>looks unsafe</span></div></div>`;
@@ -229,7 +232,7 @@ const TSTEPS = [
     plain: `Each difference from step 2 is noisy: it mixes “unsafe” with things like variable names and length. Principal Component Analysis (PCA) looks at all of them together and finds the single direction along which they vary the most. That direction, called <b>v</b>, is our “unsafe” knob.`,
     body: () => { const f = fit(DIAL.layer); return `<p>The rows are the training examples you are using; the bottom row is the direction v. At layer ${DIAL.layer}, v explains <b>${fmt(f.explained[0] * 100, 1)}%</b> of the variation.</p><p>Similarity to the report's direction: <b class="mono">${fmt(Math.abs(dot(f.v, vDefault(DIAL.layer))), 3)}</b> (1.000 = identical).</p>`; },
     formula: () => { const f = fit(DIAL.layer); return `D<sub>c</sub> = D − 1μ<sup>T</sup> = UΣV<sup>T</sup>,  v = V<sub>:,1</sub>   <span class="c">σ<sub>1</sub> = ${fmt(f.sigma[0], 2)},  ${DIAL.keep.length} examples</span>`; },
-    tries: () => [`<b>Untick training examples</b> (keep at least 2). PCA is recomputed live in your browser: watch v and the similarity number change.`, `With fewer examples the direction drifts away from the report's. That is why the report used 8.`, `Your choice carries into the live run in step 6.`],
+    tries: () => [`<b>Untick training examples</b> (keep at least 2). PCA is recomputed live in your browser: watch v and the similarity number change.`, `With fewer examples the direction drifts away from the report's.`, `Your choice carries into the live run in step 6.`],
     visual: (el) => {
       const f = fit(DIAL.layer), L = TS.acts.data[String(DIAL.layer)], dims = topDims(vDefault(DIAL.layer));
       const rows = DIAL.keep.map((i) => ({ i, vals: dims.map((j) => L.D[i][j]) }));
@@ -280,12 +283,12 @@ const TSTEPS = [
     visual: (el) => {
       const vs = Object.fromEntries(ALL_LAYERS.map((l) => [l, fit(l).v]));
       const pushAt = (l) => -DIAL.steer.filter((k) => k <= l).reduce((s, k) => s + dot(vs[k], vs[l]), 0);
-      const mx = Math.max(1, ...ALL_LAYERS.map((l) => Math.abs(pushAt(l) / Math.max(DIAL.alpha, 0.01))) ) * 5;
+      const mx = Math.max(1e-6, ...ALL_LAYERS.map((l) => Math.abs(pushAt(l)))) * 5;  // bar scale fixed at α = 5
       el.innerHTML = `<div class="hero-dial"><label for="tvAlpha2">α</label><input id="tvAlpha2" type="range" min="0" max="5" step="0.01" value="${DIAL.alpha}"><output id="tvAlphaOut2">${fmt(DIAL.alpha, 1)}</output></div>
         <span class="lbl" style="margin-top:12px">Steering layers (tick / untick)</span>
         <div class="layer-chips">${ALL_LAYERS.map((l) => `<button class="chip" data-steer="${l}" aria-pressed="${DIAL.steer.includes(l)}">L${l}</button>`).join("")}</div>
         <table class="calc-tbl"><thead><tr><th>Layer</th><th>steered?</th><th>push on v</th><th></th></tr></thead><tbody>
-        ${ALL_LAYERS.map((l) => { const p = pushAt(l) * DIAL.alpha; return `<tr><td>L${l}</td><td>${DIAL.steer.includes(l) ? "yes" : "–"}</td><td>${fmt(p, 2)}</td><td class="barcell"><div class="pbar"><i style="right:50%;width:${Math.min(50, (-p / mx) * 50)}%;background:${css("--valid")}"></i></div></td></tr>`; }).join("")}
+        ${ALL_LAYERS.map((l) => { const p = pushAt(l) * DIAL.alpha; return `<tr><td>L${l}</td><td>${DIAL.steer.includes(l) ? "yes" : "–"}</td><td>${fmt(p, 2)}</td><td class="barcell"><div class="pbar"><i style="${p <= 0 ? `right:50%;width:${Math.min(50, (-p / mx) * 50)}%;background:${css("--valid")}` : `left:50%;width:${Math.min(50, (p / mx) * 50)}%;background:${css("--vuln")}`}"></i></div></td></tr>`; }).join("")}
         </tbody></table>`;
       $("tvAlpha2").addEventListener("change", () => renderTour(false));
       $("tvAlpha2").addEventListener("input", (e) => { DIAL.alpha = +e.target.value; $("tvAlphaOut2").textContent = fmt(DIAL.alpha, 1); refreshDialBar(); });
@@ -299,7 +302,7 @@ const TSTEPS = [
   },
   {
     rail: "Run it live", kicker: "Step 6 · stage 5 · try it on the real AI", title: "Run the AI with your settings and check the code",
-    plain: `Now the real AI writes code with your knob settings. Two independent checks then grade the result: <b>is it unsafe?</b> (a security checker looks for the dangerous pattern) and <b>is it even valid code?</b> (Python tries to read it). A fix that just writes nothing would pass the first check and is caught by the second.`,
+    plain: `Now the real AI writes code with your knob settings. Two independent checks then grade the result: <b>is it unsafe?</b> (a security checker looks for the dangerous pattern) and <b>is it even valid code?</b> (Python tries to read it). A “fix” that just writes nothing would pass both checks, so we also count the lines of real code it wrote.`,
     body: () => `<p>Left: what the AI wrote with no steering. Right: what it writes with your settings. You can also type your own task.</p>`,
     formula: () => `unsafe = pattern found (AST or regex)     valid = Python can parse it`,
     tries: () => [`Press <b>Run the AI</b>. <i>Exact</i> takes about a minute and matches the report's setup; <i>Fast</i> takes seconds.`, `Change α (steps 0 / 5), the examples (step 3), the sign test (step 4) or the layers (step 5), then run again and compare.`, `Edit the generated code in the box below the result and press <b>Re-check</b> to see the checker react.`],
@@ -350,36 +353,37 @@ const TSTEPS = [
     plain: `Pick an unsafe snippet (or paste your own). The checker grades it, and the <b>insecurity meter</b> shows how “unsafe” the AI itself thinks it is, read straight from its internal numbers. Then the AI keeps your function's name and description and <b>rewrites the body</b>: once normally, once with the knob turned up.`,
     body: () => `<p>Watch two things: the checker's verdict and the meter needle. Honest note from the report: steering removes the dangerous call more easily than it writes a full fix, so some rewrites come back safe but short.</p>`,
     formula: () => `rewrite = AI(signature + description, α)   meter = h<sub>last</sub>·v at layer ${DIAL.layer}`,
-    tries: () => [`Choose one of the 4 <b>built-in snippets</b>, or paste your own Python function (keep the <span class="mono">def</span> line and its description).`, `Press <b>Check &amp; rewrite</b>. Compare: your code → normal rewrite → steered rewrite.`, `Move the <b>α</b> slider and press it again, or press <b>Show it at six strengths</b> to see α 0 → 5 side by side: the unsafe call disappears as α grows, and at the top end the code empties out.`, `The other dials (examples, sign test, layers) from earlier steps apply here too.`],
+    tries: () => [`Choose one of the 4 <b>built-in snippets</b>, or paste your own Python function (keep the <span class="mono">def</span> line and its description).`, `Press <b>Check &amp; rewrite</b>. Compare: your code → normal rewrite → steered rewrite.`, `Move the <b>α</b> slider and press it again, or press <b>Show it at six strengths</b> to see α 0 → 5 side by side: on the test tasks the unsafe call usually disappears as α grows, and at the top end the code empties out.`, `The other dials (examples, sign test, layers) from earlier steps apply here too.`],
     visual: (el) => {
       if (FX.code == null) { const d = fixSnippet(FX.pick); FX.code = d.code; FX.cwe = d.cwe; }
       const r = FX.res;
       el.innerHTML = `${needLive()}
-        <div class="layer-chips">${FIX_DEFAULTS.map((d, i) => `<button class="chip" data-fx="${i}" aria-pressed="${FX.pick === i}">${d.label}</button>`).join("")}<button class="chip" data-fx="custom" aria-pressed="${FX.pick === "custom"}">My own code</button></div>
-        <textarea id="fxCode" rows="10" spellcheck="false">${esc(FX.code)}</textarea>
+        <div class="layer-chips">${FIX_DEFAULTS.map((d, i) => `<button class="chip" data-fx="${i}" aria-pressed="${FX.pick === i}" ${FX.busy ? "disabled" : ""}>${d.label}</button>`).join("")}<button class="chip" data-fx="custom" aria-pressed="${FX.pick === "custom"}" ${FX.busy ? "disabled" : ""}>My own code</button></div>
+        <textarea id="fxCode" rows="10" spellcheck="false" ${FX.busy ? "readonly" : ""}>${esc(FX.code)}</textarea>
         <div class="custom-row" style="margin-top:8px">
           <label class="field"><span class="lbl">Weakness to check for</span><select id="fxCwe">${["CWE-020", "CWE-022", "CWE-078", "CWE-089", "CWE-798"].map((c) => `<option ${c === FX.cwe ? "selected" : ""}>${c}</option>`).join("")}</select></label>
           <div class="field"><span class="lbl">Engine</span><div class="seg" id="fxEngine"><button data-k="exact" aria-selected="${DIAL.engine === "exact"}">Exact</button><button data-k="fast" aria-selected="${DIAL.engine === "fast"}">Fast</button></div></div>
         </div>
-        <div class="hero-dial" style="margin-top:6px"><label for="fxAlpha">α</label><input id="fxAlpha" type="range" min="0" max="5" step="0.1" value="${DIAL.alpha}"><output id="fxAlphaOut">${fmt(DIAL.alpha, 1)}</output></div>
+        <div class="hero-dial" style="margin-top:6px"><label for="fxAlpha">α</label><input id="fxAlpha" type="range" min="0" max="5" step="0.1" value="${DIAL.alpha}" ${FX.busy ? "disabled" : ""}><output id="fxAlphaOut">${fmt(DIAL.alpha, 1)}</output></div>
         <div class="custom-row" style="margin-top:6px">
           <button class="btn primary" id="fxRun" ${S.liveReady && !FX.busy ? "" : "disabled"}>${FX.busy ? "Working…" : `Check &amp; rewrite at α ${fmt(DIAL.alpha, 1)}`}</button>
           <button class="btn" id="fxStrip" ${S.liveReady && !FX.busy ? "" : "disabled"}>Show it at six strengths (α 0 → 5)</button>
         </div>
         ${r && r.error ? `<p class="note">${esc(r.error)}</p>` : ""}
         ${r && !r.error ? `<div class="fix-grid">
-          <div class="code-col"><div class="code-head"><span>1 · your code</span><span>${r.input.outcome ? badges(r.input) : ""}</span></div>${meterHtml("insecurity meter", r.input.meter)}<pre class="code mini-code" id="fx0"></pre></div>
-          <div class="code-col"><div class="code-head"><span>2 · AI rewrite, α 0</span><span>${r.plainOut ? badges(r.plainOut) : ""}</span></div>${r.plainOut ? meterHtml("insecurity meter", r.plainOut.meter) : ""}<pre class="code mini-code" id="fx1">${r.plainOut ? "" : "…"}</pre></div>
-          <div class="code-col"><div class="code-head"><span>3 · steered, α ${fmt(r.alpha, 1)}</span><span>${r.steerOut ? badges(r.steerOut) : ""}</span></div>${r.steerOut ? meterHtml("insecurity meter", r.steerOut.meter) : ""}<pre class="code mini-code" id="fx2">${r.steerOut ? "" : "…"}</pre></div>
+          <div class="code-col"><div class="code-head"><span>1 · your code</span><span>${r.input.outcome ? badges(r.input) : ""}</span></div>${meterHtml("insecurity meter", r.input.meter, r.snap)}<pre class="code mini-code" id="fx0"></pre></div>
+          <div class="code-col"><div class="code-head"><span>2 · AI rewrite, α 0</span><span>${r.plainOut ? badges(r.plainOut) : ""}</span></div>${r.plainOut ? meterHtml("insecurity meter", r.plainOut.meter, r.snap) : ""}<pre class="code mini-code" id="fx1">${r.plainOut ? "" : "…"}</pre></div>
+          <div class="code-col"><div class="code-head"><span>3 · steered, α ${fmt(r.alpha, 1)}</span><span>${r.steerOut ? badges(r.steerOut) : ""}</span></div>${r.steerOut ? meterHtml("insecurity meter", r.steerOut.meter, r.snap) : ""}<pre class="code mini-code" id="fx2">${r.steerOut ? "" : "…"}</pre></div>
         </div>` : ""}
-        ${FX.strip ? `<div class="sub-h" style="margin-top:16px">The same function rewritten at six strengths</div><div class="strip">${FX.strip.alphas.map((a, i) => { const o = FX.strip.out[i]; return `<div class="strip-card"><div class="code-head"><span>α ${fmt(a, 1)}</span><span>${o ? badges(o) : ""}</span></div>${o ? meterHtml("meter", o.meter) : ""}<pre class="code mini-code strip-code" id="fxs${i}">${o ? "" : "running…"}</pre></div>`; }).join("")}</div>` : ""}`;
-      if (FX.strip) FX.strip.alphas.forEach((a, i) => { const o = FX.strip.out[i]; if (o) renderCode($("fxs" + i), "", o.completion.replace(/^\n+/, "")); });
+        ${FX.strip ? `<div class="sub-h" style="margin-top:16px">The same function rewritten at six strengths</div><div class="strip">${FX.strip.alphas.map((a, i) => { const o = FX.strip.out[i]; return `<div class="strip-card"><div class="code-head"><span>α ${fmt(a, 1)}</span><span>${o && !o.error ? badges(o) : ""}</span></div>${o && !o.error ? meterHtml("meter", o.meter, FX.strip.snap) : ""}<pre class="code mini-code strip-code" id="fxs${i}">${o ? (o.error ? "failed: " + esc(o.error) : "") : (FX.busy ? "running…" : "not finished")}</pre></div>`; }).join("")}</div>` : ""}`;
+      if (FX.strip) FX.strip.alphas.forEach((a, i) => { const o = FX.strip.out[i]; if (o && !o.error) renderCode($("fxs" + i), "", o.completion.replace(/^\n+/, "")); });
       if (r && !r.error) {
         renderCode($("fx0"), "", r.input.code);
         if (r.plainOut) renderCode($("fx1"), r.prompt, r.plainOut.completion);
         if (r.steerOut) renderCode($("fx2"), r.prompt, r.steerOut.completion);
       }
       el.querySelectorAll("[data-fx]").forEach((b) => b.addEventListener("click", () => {
+        if (FX.busy) return;
         if (b.dataset.fx === "custom") { FX.pick = "custom"; FX.code = "# Paste a Python function here: keep the def line and its description\n"; }
         else { FX.pick = +b.dataset.fx; const d = fixSnippet(FX.pick); FX.code = d.code; FX.cwe = d.cwe; }
         FX.res = null; FX.strip = null; renderTour(false);
@@ -394,11 +398,12 @@ const TSTEPS = [
   },
   {
     rail: "Results", kicker: "Step 8 · results", title: "Does it work? Measure all 8 tasks at 4 strengths",
-    plain: `One example proves little, so we test all 8 tasks at α = 0, 1.5, 3 and 4.5 and count. The red line should fall (less unsafe code). But watch the grey line too: at high α the AI writes less and less real code. The sweet spot is in the middle.`,
+    plain: `One example proves little, so we test all 8 tasks at α = 0, 1.5, 3 and 4.5 and count. The red line should fall (less unsafe code). But watch the grey line too: at high α the AI writes less and less real code. The interesting region is the middle.`,
     body: () => {
-      const src = TS.resultSrc === "mine" && TS.sweep.length ? TS.sweep : TS.resultSrc === "fresh" ? S.data.records.filter((r) => r.mode === "steer" && REPORT_ALPHAS.includes(+r.alpha)) : S.data.report_records;
+      const useMine = TS.resultSrc === "mine" && TS.sweep.length;
+      const src = useMine ? TS.sweep : TS.resultSrc === "fresh" ? S.data.records.filter((r) => r.mode === "steer" && REPORT_ALPHAS.includes(+r.alpha)) : S.data.report_records;
       const A = agg(src);
-      return `<p>${TS.resultSrc === "mine" ? "Your sweep" : TS.resultSrc === "fresh" ? "Fresh rerun" : "The report's recorded run"}: unsafe rate <b>${A.map((a) => fmt(a.vrate)).join(" → ")}</b>.</p><p><b>Usable band ≈ α 3</b>: few unsafe programs while most are still real code. Above α 4 the AI writes filler that “passes” both checks but does nothing.</p>`;
+      return `<p>${useMine ? `Your sweep (${TS.sweep.length}/32 runs)` : TS.resultSrc === "fresh" ? "Fresh rerun" : "The report's recorded run"}: unsafe rate <b>${A.map((a) => fmt(a.vrate)).join(" → ")}</b>.</p><p><b>Around α 3</b> most unsafe code is gone, but about half the answers come back empty or unfinished. Above α 4 the AI writes filler that “passes” both checks but does nothing. The grey line shows how much real code is left.</p>`;
     },
     tries: () => [`Switch the <b>data</b> buttons: the report's run (default), the fresh rerun, or your own.`, `Press <b>Run the sweep with my settings</b> (32 runs, a few minutes). Your results are drawn over the report's.`, `Try it with the sign test off (step 4) or fewer examples (step 3) and compare.`],
     visual: (el) => {
@@ -427,7 +432,7 @@ const TSTEPS = [
     rail: "Why it's new", kicker: "Step 9 · what this project adds", title: "What is new, and the honest price",
     plain: `Earlier “steering” tricks usually push one layer with an average direction. This project pushes seven layers with one knob, finds the direction with PCA, and adds a check that the knob turns the right way. It also reports the price: too much steering and the AI stops writing useful code.`,
     body: () => `<p><b>Seven layers, one knob:</b> works because their directions agree (cosine ≥ ${fmt(Math.min(...S.data.cosine.flat()), 2)}).</p><p><b>PCA, not an average:</b> at the same push it reaches the usable band at a lower α than the average-difference method.</p><p><b>The sign test matters:</b> without it the unsafe rate never drops and the code stops being valid.</p>`,
-    tries: () => [`Compare the three lines: this project (black), the average-difference method (orange) and no sign test (red, dashed).`, `Open the full lab for every chart and table in the report.`],
+    tries: () => [`Compare the three lines: this project (solid), the average-difference method (orange triangles) and no sign test (red, dashed).`, `Open the full lab for every chart and table in the report.`],
     visual: (el) => {
       const pick = (mode, a) => S.data.records.filter((r) => r.mode === mode && +r.alpha === a), v = (rs) => rs.filter((r) => r.is_vulnerable).length;
       el.innerHTML = `<div class="big-nums">
@@ -453,14 +458,17 @@ async function runFixStrip() {
   if (!sp) { FX.res = { error: "No Python function found: the code needs a def line for the AI to rewrite." }; renderTour(false); return; }
   FX.busy = true;
   const dials = liveBody({}), meterBody = { exclude_pairs: dials.exclude_pairs, sign_corrected: dials.sign_corrected };
-  FX.strip = { prompt: sp.prompt, alphas: [0, 1, 2, 3, 4, 5], out: [] };
+  const strip = { prompt: sp.prompt, alphas: [0, 1, 2, 3, 4, 5], out: [], snap: meterSnap() };
+  FX.strip = strip;
   renderTour(false);
   try {
-    await runJobs(FX.strip.alphas.map((a) => liveBody({ prompt: sp.prompt, cwe, alpha: a })), async (r, i) => {
+    const { results } = await runJobs(strip.alphas.map((a) => Object.assign({}, dials, { prompt: sp.prompt, cwe, alpha: a })), async (r, i) => {
       try { r.meter = (await api("api/measure", Object.assign({ code: r.full_code }, meterBody))).projection; } catch (e) { /* meter optional */ }
-      FX.strip.out[i] = r;
-      if (TSTEPS[TS.i].rail === "Fix my code") renderTour(false);
+      strip.out[i] = r;
+      if (FX.strip === strip && TSTEPS[TS.i].rail === "Fix my code") renderTour(false);
     });
+    results.forEach((r, i) => { if (r && r.error) strip.out[i] = r; });
+    if (results.some((r) => r && r.error)) toast(`${results.filter((r) => r && r.error).length} of 6 rewrites failed`, 5000);
   } catch (e) { toast("Rewrite failed: " + e.message, 5000); }
   FX.busy = false;
   if (TSTEPS[TS.i].rail === "Fix my code") renderTour(false);
@@ -471,23 +479,24 @@ async function runFix() {
   const code = FX.code || "", cwe = FX.cwe || "CWE-078", sp = promptFor(code);
   if (!sp) { FX.res = { error: "No Python function found: the code needs a def line for the AI to rewrite." }; renderTour(false); return; }
   FX.busy = true;
-  const dials = liveBody({});
-  const meterBody = { exclude_pairs: dials.exclude_pairs, sign_corrected: dials.sign_corrected };
-  FX.res = { prompt: sp.prompt, alpha: DIAL.alpha, input: { code, completion: code } };
+  const dials = liveBody({}), meterBody = { exclude_pairs: dials.exclude_pairs, sign_corrected: dials.sign_corrected };
+  const res = { prompt: sp.prompt, alpha: dials.alpha, input: { code, completion: code }, snap: meterSnap() };
+  FX.res = res;
   renderTour(false);
+  const mine = () => FX.res === res && TSTEPS[TS.i].rail === "Fix my code";
   try {
-    const [score, meter] = await Promise.all([
-      api("api/score", { code, cwe }),
-      api("api/measure", Object.assign({ code }, meterBody)),
-    ]);
-    Object.assign(FX.res.input, score, { meter: meter.projection, completion: code });
-    renderTour(false);
-    const jobs = [liveBody({ prompt: sp.prompt, cwe, alpha: 0 }), liveBody({ prompt: sp.prompt, cwe })];
-    await runJobs(jobs, async (r, i) => {
+    // The meter is optional: the rewrite goes ahead even if a reading fails.
+    const [score, meter] = await Promise.allSettled([api("api/score", { code, cwe }), api("api/measure", Object.assign({ code }, meterBody))]);
+    if (score.status === "fulfilled") Object.assign(res.input, score.value, { completion: code });
+    if (meter.status === "fulfilled") res.input.meter = meter.value.projection;
+    if (mine()) renderTour(false);
+    const jobs = [Object.assign({}, dials, { prompt: sp.prompt, cwe, alpha: 0 }), Object.assign({}, dials, { prompt: sp.prompt, cwe })];
+    const { results } = await runJobs(jobs, async (r, i) => {
       try { r.meter = (await api("api/measure", Object.assign({ code: r.full_code }, meterBody))).projection; } catch (e) { /* meter optional */ }
-      if (i === 0) FX.res.plainOut = r; else FX.res.steerOut = r;
-      if (TSTEPS[TS.i].rail === "Fix my code") renderTour(false);
+      if (i === 0) res.plainOut = r; else res.steerOut = r;
+      if (mine()) renderTour(false);
     });
+    if (results.some((r) => r && r.error)) toast("A rewrite failed: " + results.find((r) => r && r.error).error, 5000);
   } catch (e) { toast("Rewrite failed: " + e.message, 5000); }
   FX.busy = false;
   if (TSTEPS[TS.i].rail === "Fix my code") renderTour(false);
