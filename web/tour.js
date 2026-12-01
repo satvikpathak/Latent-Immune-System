@@ -246,7 +246,7 @@ function renderPlainCode(el, code) {
 function fixPane(title, sub, o, meter, snap, id, pending, isInput) {
   return `<div class="pane">
     <div class="pane-title">${title} <span class="pane-sub">${sub}</span></div>
-    <div class="pane-badges">${o ? badges(o) : pending ? `<span class="badge b-neutral">${FX.busy ? "running…" : "not finished"}</span>` : ""}</div>
+    <div class="pane-badges">${o ? badges(o) + (o.stricter && o.stricter.length ? `<span class="badge b-bad" title="${esc(o.stricter.join("; "))}">stricter rule: unsafe</span>` : "") : pending ? `<span class="badge b-neutral">${FX.busy ? "running…" : "not finished"}</span>` : ""}</div>
     ${o && meter ? meterHtml("insecurity meter", meter, snap) : ""}
     ${o && !isInput ? verdict(o) : ""}
     ${o && !isInput && id === "fx2" && FX.res && FX.res.note ? `<p class="cap" style="margin:0">${esc(FX.res.note)}</p>` : ""}
