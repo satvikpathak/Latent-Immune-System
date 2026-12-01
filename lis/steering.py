@@ -162,7 +162,7 @@ def load_hf_model(model_path=None):
 
 @torch.no_grad()
 def generate_hf(model, tokenizer, prompt, alpha, vectors, layers=TARGET_LAYERS, max_new_tokens=64,
-                prepend_bos=False):
+                prepend_bos=False, stop_strings=None):
     """Same intervention as generate_with_steering, on the HF model.
 
     TransformerLens does not prepend a BOS token for Qwen (to_tokens("abc") -> [13683]), so by
@@ -185,8 +185,9 @@ def generate_hf(model, tokenizer, prompt, alpha, vectors, layers=TARGET_LAYERS, 
             if prepend_bos:
                 bos = tokenizer.bos_token_id if tokenizer.bos_token_id is not None else tokenizer.eos_token_id
                 ids = torch.cat([torch.tensor([[bos]]), ids], dim=1)
+            extra = {"stop_strings": stop_strings, "tokenizer": tokenizer} if stop_strings else {}
             out = model.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new_tokens,
-                                 do_sample=False, pad_token_id=tokenizer.eos_token_id)
+                                 do_sample=False, pad_token_id=tokenizer.eos_token_id, **extra)
             text = tokenizer.decode(out[0, (1 if prepend_bos else 0):])
         finally:
             for h in handles:
