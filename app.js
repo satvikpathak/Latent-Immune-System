@@ -102,7 +102,7 @@ function agg(recs) {
 
 function regimeOf(a) {
   if (a < 2) return { cls: "r-insecure", name: "Insecure but real", text: "The model writes real code, but it ships weaknesses." };
-  if (a <= 3.5) return { cls: "r-usable", name: "Usable band", text: "Low vulnerability rate and mostly valid code: the operating point." };
+  if (a <= 3.5) return { cls: "r-usable", name: "Usable band", text: "Few unsafe programs and most programs parse, but many answers are short or empty." };
   return { cls: "r-empty", name: "Safe but empty", text: "Nothing is flagged because nothing useful is written." };
 }
 
