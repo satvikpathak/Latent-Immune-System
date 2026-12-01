@@ -31,6 +31,10 @@ if [ ! -f artifacts/steering_state.npz ] || [ ! -f web/data/results.json ]; then
   "$PY" run_pipeline.py --workers "$LIS_WORKERS" --threads "$LIS_THREADS"
   "$PY" run_extras.py --workers "$LIS_WORKERS" --threads "$LIS_THREADS"
 fi
+if ! grep -q '"calc"' web/data/results.json || [ ! -f web/data/acts.json ]; then
+  echo "==> Exporting walkthrough data"
+  "$PY" export_calc.py && "$PY" export_acts.py
+fi
 
 cleanup() { kill ${SERVER_PID:-} ${TUNNEL_PID:-} 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
