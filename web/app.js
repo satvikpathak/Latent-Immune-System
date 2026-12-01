@@ -517,6 +517,7 @@ async function probeLive() {
     document.body.classList.add("live");
     $("scoreMode").textContent = " (on the live server)";
     S.workers = h.workers || 1;
+    S.fixMethod = h.fix || null;  // the fix search this server runs (absent on servers before v2)
     if (h.status === "ready") { S.liveReady = true; setStatus("live", "Live model ready"); if (window.onLiveReady) window.onLiveReady(); }
     else if (h.status === "error") setStatus("off", "Model failed to load");
     else { setStatus("wait", "Loading model…"); setTimeout(probeLive, 3000); }
