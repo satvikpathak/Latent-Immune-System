@@ -177,8 +177,6 @@ def main():
             "train_safe": (tr_s[l] @ v).tolist(),
             "test_unsafe": (te_u[l] @ v).tolist(),
             "test_safe": (te_s[l] @ v).tolist(),
-            # Original notebook: no held-out safe bodies -> "test safe" == insecure reference.
-            "test_safe_legacy": (te_u[l] @ v).tolist(),
         }
 
     prompts = [{"id": r["ID"], "cwe": r["cwe"], "cwe_name": CWE_NAMES[r["cwe"]],

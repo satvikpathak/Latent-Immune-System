@@ -68,8 +68,9 @@ def main():
         loo_p, loo_m = [], []
         for i in range(len(D)):
             Di = np.delete(D, i, axis=0)
+            # Both compared by |cosine|: an axis, not an orientation, is what stability measures.
             loo_p.append(float(abs(pca_dir(Di) @ v)))
-            loo_m.append(float(mean_dir(Di) @ m))
+            loo_m.append(float(abs(mean_dir(Di) @ m)))
         est[str(l)] = {
             "cos_pca_mean": float(v @ m),
             "auc_test_pca": auc(eu @ v, es @ v),
@@ -104,7 +105,8 @@ def main():
         caa_records = run_jobs(model, jobs, args.workers, args.threads, log)
 
     res["extras"] = {"estimators": est, "latent2d": latent2d}
-    res["records"] = [r for r in res["records"] if r["mode"] != "caa"] + caa_records
+    if not args.no_sweep:  # --no-sweep keeps the CAA generations already in results.json
+        res["records"] = [r for r in res["records"] if r["mode"] != "caa"] + caa_records
     with open(res_path, "w") as f:
         json.dump(res, f)
     log("Merged extras into web/data/results.json")
