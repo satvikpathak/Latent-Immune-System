@@ -697,6 +697,7 @@ function initControls() {
   renderAll();
   renderStatic();
   initTour();
+  if (window.initRing) initRing();
   initReveal();
   probeLive();
 })();
@@ -778,9 +779,16 @@ function drawHeroStats() {
   const b = A[0], m = A.find((x) => x.alpha === 3) || A[Math.floor(A.length / 2)];
   const cos = S.data.cosine, nb = cos.slice(0, -1).map((r, i) => r[i + 1]);
   $("heroStats").innerHTML =
-    `<div class="hs"><b>${fmt(b.vrate)} → ${fmt(m.vrate)}</b><span>vulnerability rate, α 0 → ${fmt(m.alpha, 1)}</span></div>` +
-    `<div class="hs"><b>0</b><span>weights changed · no training</span></div>` +
-    `<div class="hs"><b>${fmt(Math.min(...nb), 2)}+</b><span>cosine between neighbouring layers</span></div>`;
+    cubeCard(`<div class="hs"><b>${fmt(b.vrate)} → ${fmt(m.vrate)}</b><span>unsafe-code rate, α 0 → ${fmt(m.alpha, 1)}</span></div>`,
+      `In the report's run, the AI wrote unsafe code for ${b.vuln} of 8 test tasks with no steering, and ${m.vuln} of 8 at α ${fmt(m.alpha, 1)}.`) +
+    cubeCard(`<div class="hs"><b>0</b><span>weights changed · no training</span></div>`,
+      `The AI is never retrained. A hook edits its internal numbers while it writes; remove the hook and it is exactly the original model.`) +
+    cubeCard(`<div class="hs"><b>${fmt(Math.min(...nb), 2)}+</b><span>agreement between neighbouring layers</span></div>`,
+      `Cosine similarity of the “unsafe” direction found at neighbouring layers (1 = identical). This agreement is why one knob can drive seven layers.`);
+}
+
+function cubeCard(front, back) {
+  return `<div class="cube-card" tabindex="0"><div class="w"><div class="f">${front}</div><div class="b"><div>${back}</div></div></div></div>`;
 }
 
 function drawNovelty() {
@@ -790,18 +798,22 @@ function drawNovelty() {
   const hi = A[A.length - 1], b = A[0];
   const cos = S.data.cosine, minAll = Math.min(...cos.flat());
   const ex = S.data.extras && S.data.extras.estimators;
-  let est = `<div class="nov"><div class="k">PC1</div><b>PCA, not a mean</b><p>The steering direction is the centred top principal component of the 8 difference vectors, not the mean difference used by Contrastive Activation Addition.</p></div>`;
+  let est = cubeCard(`<div class="k">PC1</div><b>PCA, not a mean</b><div class="cube-hint">hover for details</div>`, `The steering direction is the centred top principal component of the 8 difference vectors, not the mean difference used by Contrastive Activation Addition.`);
   const caaR = S.data.records.filter((r) => r.mode === "caa" && +r.alpha === 3);
   const pcaR = S.data.records.filter((r) => r.mode === "steer" && +r.alpha === 3);
   if (caaR.length && pcaR.length) {
     const vp = pcaR.filter((r) => r.is_vulnerable).length, vm = caaR.filter((r) => r.is_vulnerable).length;
-    est = `<div class="nov"><div class="k">${vp}/8 vs ${vm}/8</div><b>PCA gets there at a lower α</b><p>Vulnerable programs at α 3.0, same edit size: principal component vs CAA mean difference, fresh rerun. The mean direction needs more α (both reach 0/8 at 4.5).</p></div>`;
+    est = cubeCard(`<div class="k">${vp}/8 vs ${vm}/8</div><b>PCA gets there at a lower α</b><p>Unsafe programs at α 3.0, same edit size.</p><div class="cube-hint">hover for details</div>`,
+      `Principal component (this project) vs the mean difference used by Contrastive Activation Addition, both unit length, fresh rerun. The mean direction needs more α: both reach 0/8 at α 4.5.`);
   }
   $("novGrid").innerHTML =
-    `<div class="nov"><div class="k">7 × 1</div><b>Seven layers, one dial</b><p>The classic activation-addition recipes edit one layer. Here layers 10–16 move together under one α, justified by measured agreement: every pair of layers ≥ ${fmt(minAll, 2)} cosine.</p></div>` +
+    cubeCard(`<div class="k">7 × 1</div><b>Seven layers, one dial</b><div class="cube-hint">hover for details</div>`,
+      `The classic activation-addition recipes edit one layer. Here layers 10–16 move together under one α, justified by measured agreement: every pair of layers has cosine ≥ ${fmt(minAll, 2)}.`) +
     est +
-    `<div class="nov"><div class="k">${nf} / ${L.length}</div><b>Automatic sign alignment</b><p>PCA's sign is arbitrary. In this run ${nf} of ${L.length} raw components pointed toward <i>safe</i> code and were flipped by the projection test. The ablation below shows what happens without it.</p></div>` +
-    `<div class="nov"><div class="k">${fmt(b.lines, 1)} → ${fmt(hi.lines, 1)}</div><b>Security and its price</b><p>The two metrics plus content size expose the “safe but empty” collapse: mean lines per completion fall from ${fmt(b.lines, 1)} to ${fmt(hi.lines, 1)} at α ${fmt(hi.alpha, 1)}.</p></div>`;
+    cubeCard(`<div class="k">${nf} / ${L.length}</div><b>Automatic sign alignment</b><div class="cube-hint">hover for details</div>`,
+      `PCA's sign is arbitrary. In this run ${nf} of ${L.length} raw components pointed toward safe code and were flipped by the projection test. Without it the unsafe rate never drops.`) +
+    cubeCard(`<div class="k">${fmt(b.lines, 1)} → ${fmt(hi.lines, 1)}</div><b>Security and its price</b><div class="cube-hint">hover for details</div>`,
+      `Validity and content size are measured next to security. They expose the “safe but empty” collapse: mean lines per completion fall from ${fmt(b.lines, 1)} to ${fmt(hi.lines, 1)} at α ${fmt(hi.alpha, 1)}.`);
 }
 
 function drawEstimators() {
@@ -903,6 +915,8 @@ function drawMap() {
 function initReveal() {
   const els = document.querySelectorAll(".reveal");
   if (!("IntersectionObserver" in window)) { els.forEach((e) => e.classList.add("in")); return; }
-  const io = new IntersectionObserver((ents) => ents.forEach((en) => { if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); } }), { threshold: 0.12 });
+  const io = new IntersectionObserver((ents) => ents.forEach((en) => {
+    if (en.isIntersecting) { const t = en.target; t.classList.add("in"); io.unobserve(t); setTimeout(() => t.classList.add("done"), 1100); }
+  }), { threshold: 0.12 });
   els.forEach((e) => io.observe(e));
 }

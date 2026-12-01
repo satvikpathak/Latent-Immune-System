@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=1796159233">
+<link rel="stylesheet" href="style.css?v=1796159745">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 </head>
 <body>
@@ -79,6 +79,19 @@
       </div>
     </div>
   </div>
+</section>
+
+<section class="bench" id="bench">
+  <div class="wrap">
+    <h2 class="mega-sm reveal">The test bench</h2>
+    <p class="reveal">The 8 tasks the AI was tested on, each a different security weakness. Drag to spin; click the card in front to open it in the walkthrough.</p>
+  </div>
+  <div class="ring-stage reveal">
+    <div class="ring-wrap"><div id="ring"></div></div>
+    <div class="ring-vignette"></div>
+    <div id="ringDrag" aria-label="Drag to spin the test tasks"></div>
+  </div>
+  <div class="ring-ctrls"><button class="pill-btn ghost sm" id="ringPrev"><i>←</i></button><button class="pill-btn ghost sm" id="ringNext"><i>→</i></button></div>
 </section>
 
 <section class="lab-gate" id="labGate">
@@ -306,8 +319,12 @@ def ping():
 <footer class="foot outer"><p>Satvik Pathak · CO23358 · Summer Training, CSE, CCET (Degree Wing), Chandigarh · Supervisor: Dr. R.B. Patel</p></footer>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="app.js?v=1796159233"></script>
-<script src="tour.js?v=1796159233"></script>
-<script src="three-bg.js?v=1796159233"></script>
+<script src="app.js?v=1796159745"></script>
+<script src="tour.js?v=1796159745"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/Draggable.min.js"></script>
+<script src="ring.js?v=1796159745"></script>
+<script src="cube-cards.js?v=1796159745"></script>
+<script src="three-bg.js?v=1796159745"></script>
 </body>
 </html>

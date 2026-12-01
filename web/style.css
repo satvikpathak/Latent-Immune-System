@@ -269,7 +269,9 @@ body:not(.live) .live-only { display: none !important; }
 
 /* blur reveal */
 .reveal { opacity: 0; filter: blur(14px); transform: translateY(26px); transition: opacity 1s var(--ease), filter 1s var(--ease), transform 1s var(--ease); }
-.reveal.in { opacity: 1; filter: blur(0); transform: none; }
+.reveal.in { opacity: 1; filter: none; transform: none; }
+/* After the reveal, drop the transition so no filter/transform lingers on 3D content. */
+.reveal.done { transition: none; }
 @media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; filter: none; transform: none; transition: none; } .cube, .float-obj, .flow { animation: none; } }
 
 /* Novelty */
@@ -391,3 +393,67 @@ button.pill-btn { font-family: "Funnel Display", sans-serif; }
 @media (max-width: 520px) { .strip { grid-template-columns: 1fr; } }
 .strip-card { min-width: 0; border: 1px solid var(--border); border-radius: 14px; padding: 8px; background: var(--surface); }
 .strip-code { font-size: 10.5px; max-height: 170px; }
+
+/* direction-aware cube cards */
+.cube-card { position: relative; perspective: 900px; min-height: 150px; cursor: default; --d: 75px; --dr: 420ms; --tf: cubic-bezier(.2,.7,.2,1); }
+.cube-card .w { position: absolute; inset: 0; transform-style: preserve-3d; transform-origin: 50% 50% calc(var(--d) * -1); will-change: transform;
+  animation: var(--dr) var(--tf) 0ms 1 normal forwards paused; }
+.cube-card .f, .cube-card .b { position: absolute; inset: 0; border-radius: 18px; padding: 16px 18px; backface-visibility: hidden; overflow: hidden; }
+.cube-card .f { background: var(--surface); border: 1px solid var(--border); transform: translate3d(0,0,0); }
+.cube-card .b { background: var(--text); color: var(--bg); transform: translate3d(0,0,-1px); display: flex; align-items: center; font-size: 14px; line-height: 1.5; }
+.cube-card .b b { color: inherit; }
+.cube-card.in-top .b, .cube-card.out-top .b { transform-origin: 0% 100%; transform: translate3d(0,-100%,0) rotate3d(1,0,0,90deg); }
+.cube-card.in-right .b, .cube-card.out-right .b { transform-origin: 0% 0%; transform: translate3d(100%,0,0) rotate3d(0,1,0,90deg); }
+.cube-card.in-bottom .b, .cube-card.out-bottom .b { transform-origin: 0% 0%; transform: translate3d(0,100%,0) rotate3d(-1,0,0,90deg); }
+.cube-card.in-left .b, .cube-card.out-left .b { transform-origin: 100% 0%; transform: translate3d(-100%,0,0) rotate3d(0,-1,0,90deg); }
+.cube-card.in-top .w { animation-name: cin-top; animation-play-state: running; }
+.cube-card.in-right .w { animation-name: cin-right; animation-play-state: running; }
+.cube-card.in-bottom .w { animation-name: cin-bottom; animation-play-state: running; }
+.cube-card.in-left .w { animation-name: cin-left; animation-play-state: running; }
+.cube-card.out-top .w { animation-name: cout-top; animation-play-state: running; }
+.cube-card.out-right .w { animation-name: cout-right; animation-play-state: running; }
+.cube-card.out-bottom .w { animation-name: cout-bottom; animation-play-state: running; }
+.cube-card.out-left .w { animation-name: cout-left; animation-play-state: running; }
+@keyframes cin-top { from { transform: rotate3d(0,0,0,0deg); } to { transform: rotate3d(-1,0,0,90deg); } }
+@keyframes cout-top { from { transform: rotate3d(-1,0,0,90deg); } to { transform: rotate3d(0,0,0,0deg); } }
+@keyframes cin-right { from { transform: rotate3d(0,0,0,0deg); } to { transform: rotate3d(0,-1,0,90deg); } }
+@keyframes cout-right { from { transform: rotate3d(0,-1,0,90deg); } to { transform: rotate3d(0,0,0,0deg); } }
+@keyframes cin-bottom { from { transform: rotate3d(0,0,0,0deg); } to { transform: rotate3d(1,0,0,90deg); } }
+@keyframes cout-bottom { from { transform: rotate3d(1,0,0,90deg); } to { transform: rotate3d(0,0,0,0deg); } }
+@keyframes cin-left { from { transform: rotate3d(0,0,0,0deg); } to { transform: rotate3d(0,1,0,90deg); } }
+@keyframes cout-left { from { transform: rotate3d(0,1,0,90deg); } to { transform: rotate3d(0,0,0,0deg); } }
+@media (prefers-reduced-motion: reduce) { .cube-card .w { animation-duration: 1ms; } }
+.cube-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.nov-grid .cube-card { min-height: 190px; }
+.hero-stats .cube-card { min-height: 112px; text-align: left; }
+.hero-stats .cube-card .f { background: var(--surface); }
+.cube-card .hs { border: 0; padding: 0; background: none; border-radius: 0; }
+.cube-card .nov-k, .cube-card .k { font: 500 22px/1.1 "JetBrains Mono", monospace; color: var(--text); }
+.nov-grid .cube-card .f b { display: block; margin: 8px 0 4px; font-size: 15px; }
+.nov-grid .cube-card .f p { margin: 0; font-size: 13px; color: var(--text-2); }
+.hero-stats .cube-card { min-height: 128px; }
+.hero-stats .cube-card .b { font-size: 12.5px; padding: 12px 14px; }
+
+/* test bench ring */
+.bench { padding: 70px 0 30px; text-align: center; overflow: hidden; }
+.bench p { color: var(--text-2); font-size: 17px; max-width: 600px; margin: 0 auto; }
+.ring-stage { position: relative; height: 480px; margin-top: 10px; }
+.ring-wrap { position: absolute; left: 50%; top: 50%; width: 300px; height: 360px; transform: translate(-50%, -50%); perspective: 2000px; }
+#ring { position: absolute; inset: 0; transform-style: preserve-3d; }
+.rcard { position: absolute; inset: 0; transform-style: preserve-3d; border-radius: 20px; padding: 16px; text-align: left; display: flex; flex-direction: column; gap: 10px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--text) 9%, var(--surface)), var(--surface) 60%); border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+  box-shadow: 0 30px 60px -30px rgba(0,0,0,.6); user-select: none; transition: border-color .3s, box-shadow .3s; }
+.rcard.front { border-color: color-mix(in srgb, var(--text) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent), 0 40px 80px -30px rgba(0,0,0,.7); }
+.rc-code { font-size: 11px !important; }
+.rc-top { display: flex; flex-direction: column; gap: 2px; }
+.rc-cwe { font: 600 12px "JetBrains Mono", monospace; color: var(--muted); letter-spacing: .04em; }
+.rc-name { font-size: 20px; line-height: 1.15; letter-spacing: -.01em; }
+.rc-code { flex: 1; margin: 0; background: var(--code-bg); color: var(--code-text); border-radius: 12px; padding: 10px; font-size: 10.5px; line-height: 1.5; overflow: hidden; white-space: pre; }
+.rc-out { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text-2); }
+.rc-out b { font-size: 12px; padding: 2px 8px; border-radius: 999px; margin-left: 4px; }
+.rc-id { font: 11px "JetBrains Mono", monospace; color: var(--muted); }
+.ring-vignette { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to left, var(--bg) 4%, transparent 26%, transparent 74%, var(--bg) 96%); }
+#ringDrag { position: absolute; inset: 0; cursor: grab; touch-action: pan-y; }
+#ringDrag:active { cursor: grabbing; }
+.ring-ctrls { display: flex; gap: 10px; justify-content: center; margin-top: 4px; }
+@media (max-width: 640px) { .ring-stage { height: 400px; } .ring-wrap { width: 240px; height: 300px; } }
