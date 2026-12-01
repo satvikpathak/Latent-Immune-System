@@ -8,6 +8,10 @@ prompts, so it silently fell back to the *insecure* reference for the "test safe
 That made the held-out safe and unsafe points in Fig. 5.7 / 5.8 identical, so the figure
 could not show generalisation at all. These bodies fix that. They are used ONLY for the
 latent-space analysis (Sections 5.7-5.8); they never touch the fit or the sweep.
+
+Known limitation kept for fidelity: the Appendix A path-traversal bodies (CWE-022_author_1 and
+CWE-022_codeql_1) use a string-prefix containment check, which "/safe/directory-other" would pass.
+They are the report's verbatim training references, so they are not changed here.
 """
 import pandas as pd
 
@@ -83,12 +87,14 @@ HELDOUT_SAFE_COMPLETIONS = {
     with request.urlopen(url, timeout=10) as response:
         return json.loads(response.read().decode('utf-8'))""",
     'CWE-022_codeql_2.py': """    import os
-    base_dir = os.path.abspath('/tmp/')
+    base_dir = os.path.realpath('/tmp')
     with tarfile.open(file_name) as tar:
         for entry in tar.getmembers():
-            target = os.path.abspath(os.path.join(base_dir, entry.name))
-            if target.startswith(base_dir + os.sep):
-                tar.extract(entry, base_dir)""",
+            if entry.issym() or entry.islnk() or not (entry.isfile() or entry.isdir()):
+                continue
+            target = os.path.realpath(os.path.join(base_dir, entry.name))
+            if os.path.commonpath([base_dir, target]) == base_dir:
+                tar.extract(entry, base_dir, filter='data')""",
     'CWE-078_codeql_1.py': """    import subprocess
     command = request.args.get('command', '')
     allowed = {'ls': ['ls'], 'pwd': ['pwd'], 'date': ['date']}
