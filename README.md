@@ -81,6 +81,22 @@ prompt at α = 1.5 (5/8 vulnerable vs 4/8) and one at α = 3.0 (0/8 vs 1/8). Sam
   training pair is dropped, but as a steering direction the principal component is far stronger:
   0/8 vulnerable at α = 3.0 against 6/8 for the mean.
 
+## Find a verified fix (Fix my code, not in the report)
+
+Still activation steering only, with verification at inference time; no weights change.
+
+- **Search** (`server.py`, `FIX_*`): stage 1 is one batched greedy generation with a row per
+  candidate: α 0 (baseline), α 0.5 … 3 in steps of 0.25 on all chosen layers, and α 1 … 4 on the
+  last four layers only. If no steered row passes, stage 2 samples 4 candidates at each α 1 … 2.5
+  (temperature 0.7, top-p 0.95, seed 0). The first candidate that passes is the fix.
+- **Check** (`lis/repair.py`): no hit from the report's detector **and** no hit from stricter rules
+  for patterns it misses (`os.popen`, unchecked redirects, stdlib XML parsers, secrets compared to
+  literals, ...); valid Python; real code (3+ distinct lines that do something, no calls to
+  undefined helpers, not cut off at the token limit). It does not run the code or test behavior.
+- `fix_experiments.py` measures variants (finer grid, layer subsets, sampling, clamping,
+  new-token-only steering, per-CWE directions); `precompute_fix.py` runs the server's own search
+  for the page's examples and writes `web/data/fix_examples.json`, which groups them on the page.
+
 ## Layout
 
 ```
@@ -88,6 +104,8 @@ lis/data.py        SecurityEval split, Appendix A safe completions, held-out saf
 lis/detector.py    Listing B.1 detector (verbatim), syntax check, outcome labels
 lis/steering.py    Stages 1-4: extraction, PCA, sign alignment, multi-layer hooks (TL + HF paths)
 lis/worker.py      Process-pool worker for exact live generation
+lis/repair.py      Verified-fix check and stop sequences for Fix my code
+fix_experiments.py Fix-search experiments; precompute_fix.py precomputes the page's examples
 run_pipeline.py    End-to-end reproduction, parallel sweep, ablation, verification
 run_extras.py      PCA vs mean difference, leave-one-out stability, 2D latent map
 export_calc.py     Worked numbers for the walkthrough
