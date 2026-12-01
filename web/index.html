@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=1796159233">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 </head>
 <body>
@@ -29,8 +29,8 @@
 </header>
 
 <section class="hero" id="top">
-  <div class="float-obj fo-1" aria-hidden="true"></div>
-  <div class="float-obj fo-2" aria-hidden="true"></div>
+  <div class="float-obj fo-1" data-obj="dodeca" aria-hidden="true"></div>
+  <div class="float-obj fo-2" data-obj="ico" aria-hidden="true"></div>
   <div class="wrap hero-center">
     <a class="badge-pill reveal" href="#inspector"><span class="bp-new">LIVE</span> Qwen2.5-Coder-1.5B running now ↗</a>
     <h1 class="hero-title reveal">A security dial<br>inside the model</h1>
@@ -44,7 +44,7 @@
       <svg id="streamSvg" viewBox="0 0 560 304" role="img"></svg>
       <div class="hero-dial">
         <label for="heroAlpha">α</label>
-        <input id="heroAlpha" type="range" min="0" max="5" step="0.5" value="3">
+        <input id="heroAlpha" type="range" min="0" max="5" step="0.01" value="3" aria-label="Steering coefficient alpha">
         <output id="heroAlphaOut">3.0</output>
       </div>
     </div>
@@ -54,13 +54,14 @@
 <section class="how dots" id="how">
   <div class="wrap">
     <div class="how-head">
-      <div class="cube-scene reveal" aria-hidden="true"><div class="cube"><i class="f1"></i><i class="f2"></i><i class="f3"></i><i class="f4"></i><i class="f5"></i><i class="f6"></i></div></div>
+      <div class="obj-scene reveal" data-obj="octa" aria-hidden="true"></div>
       <h2 class="mega reveal">How does it<br>work?</h2>
     </div>
-    <p class="how-lede reveal">Eight steps, one idea at a time. Every number on these slides is computed from this run of the model.</p>
+    <p class="how-lede reveal">Ten short steps, one idea at a time, written for someone who has never programmed. Every number comes from the real model, every value starts at the report's setting, and every control can be changed.</p>
     <div class="tour reveal" id="tour">
       <ol class="tour-rail" id="tourRail"></ol>
       <div class="tour-stage card">
+        <div id="tourDials"></div>
         <div class="tour-grid">
           <div class="tour-text">
             <div class="tour-kicker" id="tourKicker"></div>
@@ -124,7 +125,7 @@
   <!-- 2D latent map -->
   <section class="card">
     <div class="card-head"><h2>Watch the dial move the representation</h2><span class="tag">Fig. 5.7 in 2D · interactive</span></div>
-    <p class="cap">Every activation at the chosen layer, on the insecurity axis <i>v</i> (horizontal) and the next principal axis (vertical). Move α: hollow markers show where the held-out unsafe programs are pushed by the edits written at every steered layer up to this one (first-order, before the blocks react).</p>
+    <p class="cap">Every activation at the chosen layer, on the insecurity axis <i>v</i> (horizontal) and the next principal axis (vertical). Move α: hollow markers add the edits written at every steered layer up to this one to the held-out unsafe programs. Direct additions only, before the blocks react: a schematic, not a measured steered activation.</p>
     <div class="map-wrap">
       <div class="chart-box tall"><canvas id="mapChart" role="img" aria-label="Two dimensional latent map"></canvas></div>
       <div class="map-side">
@@ -274,10 +275,6 @@ def ping():
     <div class="card-head"><h2>Does the direction separate safe from unsafe?</h2><span class="tag">Fig. 5.7 · 5.8</span></div>
     <div class="insp-controls">
       <label class="field"><span class="lbl">Layer</span><select id="layerSel"></select></label>
-      <div class="field">
-        <span class="lbl">Held-out safe activations</span>
-        <div class="seg" id="heldSeg"></div>
-      </div>
     </div>
     <p class="cap" id="latentNote"></p>
     <div class="grid-2 tight">
@@ -308,6 +305,9 @@ def ping():
 
 <footer class="foot outer"><p>Satvik Pathak · CO23358 · Summer Training, CSE, CCET (Degree Wing), Chandigarh · Supervisor: Dr. R.B. Patel</p></footer>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-<script src="app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="app.js?v=1796159233"></script>
+<script src="tour.js?v=1796159233"></script>
+<script src="three-bg.js?v=1796159233"></script>
 </body>
 </html>
