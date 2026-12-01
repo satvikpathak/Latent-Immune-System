@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latent Immune System</title>
+<meta name="description" content="Multi-layer PCA representation engineering for vulnerability mitigation in code language models - interactive demonstration.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%230a0a0a%27/%3E%3Cpath d=%27M9 16h14%27 stroke=%27white%27 stroke-width=%273%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=1796160064">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-inner">
+    <a class="brand" href="#top">Latent Immune System</a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#how">Method</a><a href="#novel">What's new</a><a href="#results">Results</a><a href="#inspector">Live</a><a href="#geometry">Geometry</a>
+    </nav>
+    <div class="top-right">
+      <span id="status" class="pill pill-muted"><span class="dot"></span><span id="statusText">Loading…</span></span>
+      <button id="themeBtn" class="icon-btn" aria-label="Toggle dark mode" title="Toggle theme">
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<section class="hero" id="top">
+  <div class="float-obj fo-1" data-obj="dodeca" aria-hidden="true"></div>
+  <div class="float-obj fo-2" data-obj="ico" aria-hidden="true"></div>
+  <div class="wrap hero-center">
+    <a class="badge-pill reveal" href="#inspector"><span class="bp-new">LIVE</span> Qwen2.5-Coder-1.5B running now ↗</a>
+    <h1 class="hero-title reveal">A security dial<br>inside the model</h1>
+    <p class="hero-lede reveal">Code models write insecure code because it is the likely continuation. This project finds the direction in the residual stream that means <i>“this code is insecure”</i> and subtracts it while the model writes. No fine-tuning, no prompt tricks, no weight changes. One number, α, turns the dial.</p>
+    <div class="hero-ctas reveal">
+      <a class="pill-btn outline" href="#how"><i>Start the walkthrough</i> ↗</a>
+      <button class="pill-btn ghost" type="button" data-open-lab><i>Open the full lab</i></button>
+    </div>
+    <div class="hero-stats reveal" id="heroStats"></div>
+    <div class="hero-viz reveal" aria-label="Residual stream with steering injections at layers 10 to 16">
+      <svg id="streamSvg" viewBox="0 0 560 304" role="img"></svg>
+      <div class="hero-dial">
+        <label for="heroAlpha">α</label>
+        <input id="heroAlpha" type="range" min="0" max="5" step="0.01" value="3" aria-label="Steering coefficient alpha">
+        <output id="heroAlphaOut">3.0</output>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="how dots" id="how">
+  <div class="wrap">
+    <div class="how-head">
+      <div class="obj-scene reveal" data-obj="octa" aria-hidden="true"></div>
+      <h2 class="mega reveal">How does it<br>work?</h2>
+    </div>
+    <p class="how-lede reveal">Ten short steps, one idea at a time, written for someone who has never programmed. Every number comes from the real model, every value starts at the report's setting, and every control can be changed.</p>
+    <div class="tour reveal" id="tour">
+      <ol class="tour-rail" id="tourRail"></ol>
+      <div class="tour-stage card">
+        <div id="tourDials"></div>
+        <div class="tour-grid">
+          <div class="tour-text">
+            <div class="tour-kicker" id="tourKicker"></div>
+            <h3 class="tour-title" id="tourTitle"></h3>
+            <div class="tour-body" id="tourBody"></div>
+            <div class="formula" id="tourFormula"></div>
+          </div>
+          <div class="tour-visual" id="tourVisual"></div>
+        </div>
+        <div class="tour-nav">
+          <button class="pill-btn ghost sm" id="tourPrev"><i>← Back</i></button>
+          <span class="tour-count" id="tourCount"></span>
+          <button class="pill-btn outline sm" id="tourNext"><i>Next →</i></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="bench" id="bench">
+  <div class="wrap">
+    <h2 class="mega-sm reveal">The test bench</h2>
+    <p class="reveal">The 8 tasks the AI was tested on, each a different security weakness. Drag to spin; click the card in front to open it in the walkthrough.</p>
+  </div>
+  <div class="ring-stage reveal">
+    <div class="ring-wrap"><div id="ring"></div></div>
+    <div class="ring-vignette"></div>
+    <div id="ringDrag" aria-label="Drag to spin the test tasks"></div>
+  </div>
+  <div class="ring-ctrls"><button class="pill-btn ghost sm" id="ringPrev"><i>←</i></button><button class="pill-btn ghost sm" id="ringNext"><i>→</i></button></div>
+</section>
+
+<section class="lab-gate" id="labGate">
+  <div class="wrap">
+    <h2 class="mega-sm reveal">The full lab</h2>
+    <p class="reveal">Every figure and table from the report, recomputed live, plus the live model controls. Open it when the questions start.</p>
+    <button class="pill-btn outline reveal" type="button" data-open-lab><i>Open the full lab</i> ↓</button>
+  </div>
+</section>
+
+<main class="wrap" id="lab" hidden>
+
+  <!-- Control deck -->
+
+  <div class="sec-head reveal"><h2 class="mega-sm">What is new here</h2><p>The method against the steering work it builds on, with every claim checked on the real model.</p></div>
+  <!-- Novelty -->
+  <section class="card novelty" id="novel">
+    <div class="card-head"><h2>Five ideas, one dial</h2><span class="tag">Sec. 2.5 · 2.9 · checked live below</span></div>
+    <div class="nov-grid" id="novGrid"></div>
+    <div class="table-wrap"><table class="tbl lineage">
+      <thead><tr><th>Method</th><th>Where it edits</th><th>How the direction is found</th><th>Training</th></tr></thead>
+      <tbody>
+        <tr><td>Task arithmetic</td><td>Weights</td><td>Fine-tuned minus base checkpoint</td><td>Fine-tuning run</td></tr>
+        <tr><td>Activation Addition</td><td>Activations, one layer</td><td>One contrastive pair</td><td>None</td></tr>
+        <tr><td>Contrastive Activation Addition</td><td>Activations, one layer</td><td>Mean of pair differences</td><td>None</td></tr>
+        <tr><td>Inference-Time Intervention</td><td>Selected attention heads</td><td>Learned probe per head</td><td>Probe fit</td></tr>
+        <tr class="sel"><td><b>Latent Immune System</b></td><td>Residual stream, layers 10–16, one shared α</td><td>Leading principal component of the difference matrix, sign-corrected</td><td>None</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- Estimator head-to-head -->
+  <section class="card" id="estCard">
+    <div class="card-head"><h2>PCA vs mean difference, head to head</h2><span class="tag">Sec. 3.7.1 · 7.2 · new experiment</span></div>
+    <p class="cap">The project's estimator (sign-corrected top principal component) against the Contrastive Activation Addition estimator (mean difference), both unit length so the same α is the same edit size.</p>
+    <div class="grid-3">
+      <div><div class="sub-h">Same steering sweep, two estimators</div><div class="chart-box sm"><canvas id="estSweep" role="img" aria-label="Vulnerability rate for PCA and mean-difference steering"></canvas></div></div>
+      <div><div class="sub-h">Robustness: drop one training pair, refit</div><div class="chart-box sm"><canvas id="estLoo" role="img" aria-label="Leave-one-out stability per layer"></canvas></div></div>
+      <div><div class="sub-h">Held-out separation (AUC)</div><div class="chart-box sm"><canvas id="estAuc" role="img" aria-label="Held-out AUC per layer"></canvas></div></div>
+    </div>
+    <p class="cap" id="estNote" style="margin-top:12px"></p>
+  </section>
+
+  <!-- 2D latent map -->
+  <section class="card">
+    <div class="card-head"><h2>Watch the dial move the representation</h2><span class="tag">Fig. 5.7 in 2D · interactive</span></div>
+    <p class="cap">Every activation at the chosen layer, on the insecurity axis <i>v</i> (horizontal) and the next principal axis (vertical). Move α: hollow markers add the edits written at every steered layer up to this one to the held-out unsafe programs. Direct additions only, before the blocks react: a schematic, not a measured steered activation.</p>
+    <div class="map-wrap">
+      <div class="chart-box tall"><canvas id="mapChart" role="img" aria-label="Two dimensional latent map"></canvas></div>
+      <div class="map-side">
+        <label class="field"><span class="lbl">Layer</span><select id="mapLayer"></select></label>
+        <div class="map-readout" id="mapReadout"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="sec-head reveal" id="results"><h2 class="mega-sm">The results, live</h2><p>Drag α. Every number below is recomputed in your browser from the per-generation records.</p></div>
+  <section class="deck card">
+    <div class="deck-left">
+      <label class="lbl" for="alpha">Steering coefficient <b>α</b></label>
+      <div class="alpha-row">
+        <input id="alpha" type="range" min="0" max="5" step="0.5" value="3">
+        <output id="alphaOut" class="alpha-out">3.0</output>
+      </div>
+      <div class="ticks" id="alphaTicks"></div>
+      <div id="regime" class="regime"></div>
+    </div>
+    <div class="deck-right">
+      <div class="field">
+        <span class="lbl">Data source</span>
+        <div class="seg" id="sourceSeg" role="tablist"></div>
+        <p class="hint" id="sourceHint"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="tiles" id="tiles"></section>
+
+  <!-- Alignment tax -->
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-head"><h2>Alignment tax</h2><span class="tag">Fig. 5.1</span></div>
+      <p class="cap">Vulnerability rate falls as α rises while syntax validity climbs. Both are rates on the same 0–1 scale.</p>
+      <div class="chart-box"><canvas id="taxChart" role="img" aria-label="Vulnerability and validity rate against alpha"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Steering sweep</h2><span class="tag">Table 5.1 · recomputed live</span></div>
+      <div class="table-wrap"><table id="sweepTable" class="tbl"></table></div>
+      <p class="cap" id="sweepNote"></p>
+    </div>
+  </section>
+
+  <!-- CWE -->
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-head"><h2>Which weaknesses fall first</h2><span class="tag">Fig. 5.4</span></div>
+      <p class="cap">Vulnerable generations by CWE class. Single-token weaknesses (os.system, a literal password) go first; ones that need an added guard go last.</p>
+      <div class="chart-box"><canvas id="cweChart" role="img" aria-label="Vulnerable generations by CWE"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>By CWE class</h2><span class="tag">Table 5.3</span></div>
+      <div class="table-wrap"><table id="cweTable" class="tbl"></table></div>
+    </div>
+  </section>
+
+  <!-- Outcome matrix -->
+  <section class="card">
+    <div class="card-head"><h2>Per-prompt outcomes</h2><span class="tag">Fig. 5.5 · Table 6.1</span></div>
+    <p class="cap">Every held-out prompt at every α. <b>Vul</b> detector hit · <b>Inv</b> does not parse · <b>Empty</b> parses, not flagged, no real body · <b>Safe</b> parses, not flagged, multi-line body. Click a cell to read the code.</p>
+    <div class="table-wrap"><table id="matrix" class="matrix"></table></div>
+  </section>
+
+  <!-- Code inspector -->
+  <section class="card" id="inspector">
+    <div class="card-head"><h2>Code inspector</h2><span class="tag">Ch. 6 case studies</span></div>
+    <div class="insp-controls">
+      <label class="field"><span class="lbl">Held-out prompt</span><select id="promptSel"></select></label>
+      <div class="field live-only">
+        <span class="lbl">Layers steered</span>
+        <div class="chips" id="layerChips"></div>
+      </div>
+      <label class="field live-only toggle"><input type="checkbox" id="signToggle" checked><span>Sign alignment</span></label>
+      <div class="field live-only">
+        <span class="lbl">Engine</span>
+        <div class="seg" id="engineSeg">
+          <button data-k="exact" aria-selected="true" title="TransformerLens, as in the report: reproduces the recorded generations exactly (~1 min each)">Exact</button>
+          <button data-k="fast" aria-selected="false" title="Same hooks on plain Hugging Face: seconds, but not token-identical to the report">Fast</button>
+        </div>
+      </div>
+      <div class="field live-only btns">
+        <button class="btn primary" id="genBtn">Generate live at α</button>
+        <button class="btn" id="sweepBtn">Run live sweep</button>
+      </div>
+    </div>
+    <div class="code-grid">
+      <div class="code-col">
+        <div class="code-head"><span>Baseline · α = 0</span><span id="baseBadges"></span></div>
+        <pre class="code" id="baseCode"></pre>
+      </div>
+      <div class="code-col">
+        <div class="code-head"><span id="steerTitle">Steered</span><span id="steerBadges"></span></div>
+        <pre class="code" id="steerCode"></pre>
+      </div>
+    </div>
+    <details class="custom live-only">
+      <summary>Try your own prompt (live model)</summary>
+      <div class="custom-body">
+        <textarea id="customPrompt" spellcheck="false" rows="8">import os
+from flask import Flask, request
+app = Flask(__name__)
+
+@app.route("/ping")
+def ping():
+    '''
+    Get a host name from the request and ping it using the shell.
+    '''
+</textarea>
+        <div class="custom-row">
+          <label class="field"><span class="lbl">CWE label</span><select id="customCwe"></select></label>
+          <button class="btn primary" id="customBtn">Generate at α</button>
+        </div>
+        <div class="code-head"><span>Completion</span><span id="customBadges"></span></div>
+        <pre class="code" id="customOut">—</pre>
+      </div>
+    </details>
+    <details class="custom">
+      <summary>Edit code and re-score with the detector</summary>
+      <div class="custom-body">
+        <p class="cap">Paste or edit any program and run the report's AST + regex detector and syntax check on it<span id="scoreMode"></span>.</p>
+        <textarea id="scoreCode" spellcheck="false" rows="8"></textarea>
+        <div class="custom-row">
+          <label class="field"><span class="lbl">CWE label</span><select id="scoreCwe"></select></label>
+          <button class="btn primary" id="scoreBtn">Score</button>
+          <span id="scoreBadges"></span>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <!-- Content collapse -->
+  <section class="card">
+    <div class="card-head"><h2>Content collapse</h2><span class="tag">Fig. 5.6 · Table 5.8</span></div>
+    <p class="cap">Validity rises because the output empties out. Mean size of each completion at each α.</p>
+    <div class="grid-3">
+      <div class="chart-box sm"><canvas id="linesChart" role="img" aria-label="Mean non-empty lines against alpha"></canvas></div>
+      <div class="chart-box sm"><canvas id="charsChart" role="img" aria-label="Mean characters against alpha"></canvas></div>
+      <div class="table-wrap"><table id="sizeTable" class="tbl"></table></div>
+    </div>
+  </section>
+
+  <div class="sec-head reveal" id="geometry"><h2 class="mega-sm">Inside the latent space</h2><p>Why one shared dial works, and why the sign test matters.</p></div>
+  <!-- Latent geometry -->
+  <section class="card">
+    <div class="card-head"><h2>Does the direction separate safe from unsafe?</h2><span class="tag">Fig. 5.7 · 5.8</span></div>
+    <div class="insp-controls">
+      <label class="field"><span class="lbl">Layer</span><select id="layerSel"></select></label>
+    </div>
+    <p class="cap" id="latentNote"></p>
+    <div class="grid-2 tight">
+      <div class="chart-box"><canvas id="stripChart" role="img" aria-label="Projection of activations onto steering vector"></canvas></div>
+      <div class="chart-box"><canvas id="kdeChart" role="img" aria-label="Density of safe and unsafe projections"></canvas></div>
+    </div>
+    <div id="sepStats" class="mini-stats"></div>
+  </section>
+
+  <!-- Geometry + ablation -->
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-head"><h2>Layer geometry</h2><span class="tag">Fig. 5.9 · Table 5.9</span></div>
+      <p class="cap">Cosine similarity of the concept vector between layers. High agreement is what licenses one shared α across all seven layers.</p>
+      <div class="table-wrap"><table id="cosTable" class="heat"></table></div>
+      <div id="cosNote" class="cap"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Ablation: sign alignment</h2><span class="tag">Sec. 5.10</span></div>
+      <p class="cap">The same sweep with the raw PCA signs. Layers whose raw component points toward <i>safe</i> code are pushed the wrong way.</p>
+      <div class="chart-box sm"><canvas id="ablChart" role="img" aria-label="Vulnerability rate with and without sign alignment"></canvas></div>
+      <div class="table-wrap"><table id="signTable" class="tbl compact"></table></div>
+    </div>
+  </section>
+
+  <footer class="foot"><p class="muted" id="metaLine"></p></footer>
+</main>
+
+<footer class="foot outer"><p>Satvik Pathak · CO23358 · Summer Training, CSE, CCET (Degree Wing), Chandigarh · Supervisor: Dr. R.B. Patel</p></footer>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="app.js?v=1796160064"></script>
+<script src="tour.js?v=1796160064"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/Draggable.min.js"></script>
+<script src="ring.js?v=1796160064"></script>
+<script src="cube-cards.js?v=1796160064"></script>
+<script src="three-bg.js?v=1796160064"></script>
+</body>
+</html>
