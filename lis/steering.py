@@ -198,7 +198,7 @@ def generate_hf(model, tokenizer, prompt, alpha, vectors, layers=TARGET_LAYERS, 
 @torch.no_grad()
 def generate_hf_many(model, tokenizer, prompt, alpha, vectors, layers=TARGET_LAYERS, max_new_tokens=128,
                      n=1, temperature=0.0, seed=0, mode="add", safe_mean=None, stop_strings=None,
-                     gen_only=False, return_finished=False):
+                     gen_only=False, return_finished=False, row_layers=None):
     """Candidates for "Find a verified fix": the same steering hooks as generate_hf, run as one
     batch. `alpha` is one strength, or a list with one strength per row (so a whole alpha grid is
     generated in a single batched pass); each strength gets `n` rows. With temperature > 0 the
@@ -211,24 +211,32 @@ def generate_hf_many(model, tokenizer, prompt, alpha, vectors, layers=TARGET_LAY
                   safe mean is removed (alpha 1 = clamp exactly to the safe mean).
     gen_only      edit only the positions that produce new tokens (the prompt's last token and
                   every generated token), leaving the reading of the prompt itself unsteered.
+    row_layers    optional, one layer list per strength: that strength's rows are steered only on
+                  those layers (alpha 0 elsewhere), so different layer subsets share one batch.
     Returns one completion per row (decoded text after the prompt), in row order; with
     return_finished=True also, per row, whether it ended on its own (end of text or a stop string)
     rather than being cut off at max_new_tokens.
     """
-    alphas = [float(a) for a in (alpha if isinstance(alpha, (list, tuple)) else [alpha]) for _ in range(n)]
-    a_col = torch.tensor(alphas, dtype=torch.float32, device=DEVICE)[:, None, None]
+    strengths = list(alpha) if isinstance(alpha, (list, tuple)) else [alpha]
+    alphas = [float(a) for a in strengths for _ in range(n)]
+    sets = [set(r) for r in row_layers for _ in range(n)] if row_layers is not None else None
     handles = []
     with _GEN_LOCK:
         try:
-            for l in layers:
+            for l in sorted(set(layers) | (set().union(*sets) if sets else set())):
+                a_row = [a if (sets is None and l in layers) or (sets is not None and l in sets[k]) else 0.0
+                         for k, a in enumerate(alphas)]
+                if not any(a_row):
+                    continue
+                a_col = torch.tensor(a_row, dtype=torch.float32, device=DEVICE)[:, None, None]
                 v = torch.tensor(np.asarray(vectors[l]), dtype=torch.float32, device=DEVICE)
                 if mode == "clamp":
                     vu = v / v.norm()
                     m = float(safe_mean[l])
 
-                    def edit(h, _v=vu, _m=m):
+                    def edit(h, _v=vu, _m=m, _a=a_col):
                         excess = torch.clamp(h.float() @ _v - _m, min=0.0)[..., None]
-                        return (h.float() - a_col * excess * _v).to(h.dtype)
+                        return (h.float() - _a * excess * _v).to(h.dtype)
                 else:
                     s = (a_col * v).to(DTYPE)  # (rows, 1, d), same bf16 rounding as generate_hf
 
