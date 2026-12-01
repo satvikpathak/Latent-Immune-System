@@ -562,3 +562,9 @@ function initTour() {
   renderTour(false);
 }
 window.renderTour = renderTour;
+window.openTourOn = (id) => {
+  DIAL.prompt = id; TS.custom = false; TS.live = null;
+  TS.i = TSTEPS.findIndex((x) => x.rail === "The problem");
+  renderTour();
+  $("tour").scrollIntoView({ behavior: "smooth", block: "start" });
+};
