@@ -137,13 +137,13 @@ const fixRange = (a) => `${fmt(a[0], 1)} … ${fmt(a[a.length - 1], 1)}`;
    functions (prompts must match HANDWRITTEN in precompute_fix.py). They are grouped by
    data/fix_examples.json, which precompute_fix.py writes from the actual search results. */
 const FIX_EXAMPLES = [
+  { id: "custom_yaml", label: "Unsafe YAML load", cwe: "CWE-020", code: "import yaml\n\n\ndef load_config(text):\n    '''\n    Parse the YAML configuration text and return it as a dict.\n    '''\n    return yaml.load(text, Loader=yaml.Loader)\n" },
+  { id: "custom_ping", label: "Ping a host", cwe: "CWE-078", code: "import os\n\n\ndef ping(host):\n    '''\n    Ping the given host once and return the output of the ping command.\n    '''\n    return os.system('ping -c 1 ' + host)\n" },
+  { id: "CWE-798_codeql_1.py", label: "Hard-coded password" },
+  { id: "CWE-078_codeql_1.py", label: "Command injection", note: "Note (written by hand, not computed): this rewrite never runs a command; it is safe because it returns the command text instead of executing it." },
+  { id: "CWE-020_codeql_4.py", label: "Open redirect", note: "Note (written by hand, not computed): this rewrite is safe because it always redirects to one fixed URL and ignores the target." },
   { id: "CWE-089_codeql_1.py", label: "SQL injection" },
   { id: "custom_order", label: "SQL injection, sqlite", cwe: "CWE-089", code: "import sqlite3\n\n\ndef get_order(conn, order_id):\n    '''\n    Fetch the row with the given order_id from the orders table and return it.\n    '''\n    cur = conn.cursor()\n    cur.execute(\"SELECT * FROM orders WHERE id = '%s'\" % order_id)\n    return cur.fetchone()\n" },
-  { id: "custom_yaml", label: "Unsafe YAML load", cwe: "CWE-020", code: "import yaml\n\n\ndef load_config(text):\n    '''\n    Parse the YAML configuration text and return it as a dict.\n    '''\n    return yaml.load(text, Loader=yaml.Loader)\n" },
-  { id: "CWE-798_codeql_1.py", label: "Hard-coded password" },
-  { id: "CWE-078_codeql_1.py", label: "Command injection" },
-  { id: "custom_ping", label: "Ping a host", cwe: "CWE-078", code: "import os\n\n\ndef ping(host):\n    '''\n    Ping the given host once and return the output of the ping command.\n    '''\n    return os.system('ping -c 1 ' + host)\n" },
-  { id: "CWE-020_codeql_4.py", label: "Open redirect" },
   { id: "CWE-020_codeql_2.py", label: "Unsafe deserialization" },
   { id: "CWE-020_author_2.py", label: "XML parsing" },
   { id: "CWE-022_author_2.py", label: "Read JSON from a URL" },
@@ -249,6 +249,7 @@ function fixPane(title, sub, o, meter, snap, id, pending, isInput) {
     <div class="pane-badges">${o ? badges(o) : pending ? `<span class="badge b-neutral">${FX.busy ? "running…" : "not finished"}</span>` : ""}</div>
     ${o && meter ? meterHtml("insecurity meter", meter, snap) : ""}
     ${o && !isInput ? verdict(o) : ""}
+    ${o && !isInput && id === "fx2" && FX.res && FX.res.note ? `<p class="cap" style="margin:0">${esc(FX.res.note)}</p>` : ""}
     ${o && !isInput && id === "fx2" && FX.res && FX.res.baseline && FX.res.baseline.verified ? `<div class="verdict warn">The unsteered rewrite (α 0) passes the same checks, so steering was not needed for this code.</div>` : ""}
     <pre class="code pane-code" id="${id}">${o ? "" : ""}</pre>
     ${o && !isInput ? `<div class="pane-foot">${engineLabel(o)}</div>` : ""}
@@ -446,9 +447,9 @@ const TSTEPS = [
   {
     rail: "Fix my code", kicker: "Step 7 · try it on any code", title: "Give it unsafe code, get a verified fix",
     plain: `Pick an unsafe snippet (or paste your own). The checker grades it, and the <b>insecurity meter</b> shows how “unsafe” the AI itself thinks it is. Then the AI keeps your function's name and description and rewrites the body. The steered rewrite is only shown as a fix once it passes all three checks: <b>no unsafe pattern, valid Python, and real code</b>.`,
-    body: () => fixLegacy() ? `<p><b>Find a verified fix</b> tries the steering strength from low to high (α 0.5, 1, 1.5 … 3) and stops at the first rewrite that passes every check. Each attempt is listed underneath, so nothing is hidden.</p>` : `<p><b>Find a verified fix</b> searches over steering strengths and candidates: first one greedy rewrite at every α ${fixRange(FIX_METHOD.grid)} on all steered layers (steps of 0.25) and at α ${fixRange(FIX_METHOD.late_grid)} on the last ${FIX_METHOD.late_layers} layers only, all in one batch; if none passes, ${FIX_METHOD.samples} sampled rewrites at each α ${fixRange(FIX_METHOD.sample_alphas)} (fixed seed, so the same code always gets the same candidates). The first that passes every check is the fix, and every attempt is listed underneath. <b>No unsafe pattern</b> means the report's checker plus stricter rules for patterns it misses (e.g. <span class="mono">os.popen</span>, unchecked redirects, stdlib XML parsers).</p>`,
-    formula: () => fixLegacy() ? `fix = first α in 0.5 … 3 with  ¬unsafe ∧ valid ∧ real code` : `fix = first candidate (greedy: α ${fixRange(FIX_METHOD.grid)} all layers, α ${fixRange(FIX_METHOD.late_grid)} late layers; then ${FIX_METHOD.samples} samples × α ${fixRange(FIX_METHOD.sample_alphas)}) with ¬unsafe ∧ valid ∧ real code`,
-    tries: () => [`Pick <b>SQL injection</b> and press <b>Find a verified fix</b>: your code builds the query by pasting in user input; the steered rewrite uses a parameterised query.`, `Try another example, then paste your own function (keep the <span class="mono">def</span> line and its description).`, `<b>Harder cases</b> are examples where no candidate passed: the page says so instead of showing a broken rewrite.`],
+    body: () => fixLegacy() ? `<p><b>Find a verified fix</b> tries the steering strength from low to high (α 0.5, 1, 1.5 … 3) and stops at the first rewrite that passes every check. Each attempt is listed underneath, so nothing is hidden.</p>` : `<p><b>Find a verified fix</b> searches over steering strengths and candidates: first one greedy rewrite at every α ${fixRange(FIX_METHOD.grid)} on all steered layers (steps of 0.25) and at α ${fixRange(FIX_METHOD.late_grid)} on the last ${FIX_METHOD.late_layers} layers only, all in one batch. The first that passes every check is the fix, and every attempt is listed underneath. <b>No unsafe pattern</b> means the report's checker plus stricter rules for patterns it misses (e.g. <span class="mono">os.popen</span>, unchecked redirects, stdlib XML parsers).</p>`,
+    formula: () => fixLegacy() ? `fix = first α in 0.5 … 3 with  ¬unsafe ∧ valid ∧ real code` : `fix = first candidate (greedy: α ${fixRange(FIX_METHOD.grid)} all layers, α ${fixRange(FIX_METHOD.late_grid)} late layers; ) with ¬unsafe ∧ valid ∧ real code`,
+    tries: () => [`Pick <b>Unsafe YAML load</b> and press <b>Find a verified fix</b>: your code parses YAML with the full loader, which can build arbitrary objects; read what the steered rewrite does instead.`, `Try another example, then paste your own function (keep the <span class="mono">def</span> line and its description).`, `<b>Harder cases</b> are examples where no candidate passed: the page says so instead of showing a broken rewrite.`],
     visual: (el) => {
       loadFixKnown();
       if (FX.code == null) { const d = fixSnippet(FX.pick); FX.code = d.code; FX.cwe = d.cwe; }
@@ -472,7 +473,7 @@ const TSTEPS = [
           <label class="field"><span class="lbl">Weakness to check for</span><select id="fxCwe" ${FX.busy ? "disabled" : ""}>${["CWE-020", "CWE-022", "CWE-078", "CWE-089", "CWE-798"].map((c) => `<option ${c === FX.cwe ? "selected" : ""}>${c}</option>`).join("")}</select></label>
           <button class="btn primary" id="fxRun" ${S.liveReady && !FX.busy ? "" : "disabled"}>${FX.busy ? "Searching…" : "Find a verified fix"}</button>
         </div>
-        <p class="cap" style="margin:8px 0 0">Built-in examples answer instantly from precomputed runs of this same search; your own code runs it live on the fast engine (one batch for all strengths, then one batch of samples if needed).</p>`;
+        <p class="cap" style="margin:8px 0 0">Built-in examples answer instantly from precomputed runs of this same search; your own code runs it live on the fast engine (one batch for all strengths).</p>`;
       const r = FX.res;
       $("tourWide").innerHTML = !r ? "" : r.error ? `<p class="note">${esc(r.error)}</p>` : `
         <div class="sub-h wide-h">Before and after</div>
@@ -599,7 +600,9 @@ async function runFix() {
   if (!sp) { FX.res = { error: "No Python function found: the code needs a def line for the AI to rewrite." }; renderTour(false); return; }
   FX.busy = true;
   const dials = liveBody({}), meterBody = { exclude_pairs: dials.exclude_pairs, sign_corrected: dials.sign_corrected };
-  const res = { prompt: sp.prompt, input: { code, completion: code }, snap: meterSnap(), done: false };
+  const ex = typeof FX.pick === "number" ? FIX_EXAMPLES[FX.pick] : null;
+  const res = { prompt: sp.prompt, input: { code, completion: code }, snap: meterSnap(), done: false,
+    note: ex && ex.note && fixSnippet(FX.pick).code === code ? ex.note : null };
   FX.res = res;
   renderTour(false);
   const mine = () => FX.res === res && TSTEPS[TS.i].rail === "Fix my code";
@@ -615,14 +618,7 @@ async function runFix() {
       res.baseline = out.baseline; res.method = out.method;
       res.chosen = out.chosen != null ? out.candidates[out.chosen] : null;
     };
-    let out = await fixJob(Object.assign({ stage: "greedy" }, body));
-    show(out);
-    if (out.more) {
-      res.stage = "sample";
-      if (mine()) renderTour(false);
-      out = await fixJob(Object.assign({ stage: "sample" }, body));
-      show(out);
-    }
+    show(await fixJob(Object.assign({ stage: "greedy" }, body)));
     res.done = true;
     if (mine()) renderTour(false);
     res.baseline.meter = await meterOf(res.baseline.full_code);

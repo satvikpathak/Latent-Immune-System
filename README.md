@@ -87,8 +87,9 @@ Still activation steering only, with verification at inference time; no weights 
 
 - **Search** (`server.py`, `FIX_*`): stage 1 is one batched greedy generation with a row per
   candidate: α 0 (baseline), α 0.5 … 3 in steps of 0.25 on all chosen layers, and α 1 … 4 on the
-  last four layers only. If no steered row passes, stage 2 samples 4 candidates at each α 1 … 2.5
-  (temperature 0.7, top-p 0.95, seed 0). The first candidate that passes is the fix.
+  last four layers only. The first steered candidate that passes is the fix. An optional stage 2
+  (`stage="sample"`: 4 seeded samples at each α 1 … 2.5) exists for scripts but is off on the page:
+  on the 13 measured tasks it found nothing stage 1 missed.
 - **Check** (`lis/repair.py`): no hit from the report's detector **and** no hit from stricter rules
   for patterns it misses (`os.popen`, unchecked redirects, stdlib XML parsers, secrets compared to
   literals, ...); valid Python; real code (3+ distinct lines that do something, no calls to

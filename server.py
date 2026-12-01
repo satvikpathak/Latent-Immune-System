@@ -369,8 +369,9 @@ async def _generate(req: GenerateRequest):
 # Stage 1 (greedy): the whole alpha grid on all chosen layers, the late-layer grid on the last
 #   FIX_LATE_N chosen layers only, plus the unsteered baseline (alpha 0), in ONE batched
 #   generation (one row per alpha and layer group), with stop sequences at the end of the function.
-# Stage 2 (sampled, only if stage 1 found nothing): FIX_SAMPLES candidates per alpha, sampled at
-#   FIX_TEMP with a fixed torch seed (FIX_SEED) so the same input always gets the same candidates.
+# Stage 2 (sampled; only with stage="sample"/"all" and only if stage 1 found nothing): FIX_SAMPLES
+#   candidates per alpha at FIX_TEMP, fixed torch seed FIX_SEED. Off by default: on the 13 measured
+#   tasks it found no fix that stage 1 missed (see fix_experiments.py), and it doubles the wait.
 # Every candidate is real model output, cut at the end of the function and graded by
 # lis.repair.check (no detector hit, valid Python, real code). The first that passes is the fix.
 FIX_GRID = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0]
@@ -391,7 +392,7 @@ class FixRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=6000)   # signature + docstring the AI rewrites from
     cwe: str
     # greedy: stage 1 only; sample / all: stage 2 as well when stage 1 has no verified fix.
-    stage: str = Field(default="all", pattern="^(greedy|sample|all)$")
+    stage: str = Field(default="greedy", pattern="^(greedy|sample|all)$")
     layers: list[int] = Field(default_factory=lambda: list(TARGET_LAYERS), max_length=7)
     sign_corrected: bool = True
     exclude_pairs: list[int] = Field(default_factory=list, max_length=6)

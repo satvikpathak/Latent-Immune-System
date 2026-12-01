@@ -3,8 +3,8 @@
     python precompute_fix.py            # all 8 held-out tasks + the hand-written examples
 
 Runs the server's own search (server.run_fix_batch: one greedy batch over FIX_GRID on all layers
-and FIX_LATE_GRID on the late layers, then the
-seeded sample batch when no greedy candidate passes) with the default dials (all 8 training
+and FIX_LATE_GRID on the late layers; with --sample also the seeded sample batch when no greedy
+candidate passes) with the default dials (all 8 training
 pairs, sign alignment on, layers 10-16) and appends each batch to artifacts/gen_cache.jsonl
 under server._fix_key, the key the live server looks up. Prints the verdict for every task and
 writes it to web/data/fix_examples.json, which the page uses to group its examples.
@@ -38,6 +38,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--threads", type=int, default=int(os.environ.get("LIS_FAST_THREADS", "16")))
     ap.add_argument("--only", default="")
+    ap.add_argument("--sample", action="store_true", help="also precompute the sampled stage (off on the page)")
     ap.add_argument("--force", action="store_true", help="regenerate batches that are already cached")
     ap.add_argument("--out", default=server.CACHE_PATH, help="cache file to append to (merge into the server's later)")
     a = ap.parse_args()
@@ -65,7 +66,7 @@ def main():
     with open(a.out, "a") as f:
         for tid, (cwe, prompt) in tasks.items():
             verdict, found, baseline_ok = None, None, None
-            for kind in ("greedy", "sample"):
+            for kind in ("greedy", "sample") if a.sample else ("greedy",):
                 t = time.time()
                 key = server._fix_key(kind, prompt, layers, True, [])
                 if key in cache and not a.force:
