@@ -131,7 +131,7 @@ const FIX_DEFAULT = { version: 2, grid: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25,
 /* The live server reports its search in /api/health; an older server (no report) runs the old
    one-pass search, so the page describes that one and makes no claims from fix_examples.json. */
 const fixLegacy = () => S.live && !(S.fixMethod && S.fixMethod.version === 2);
-const FIX_METHOD = new Proxy({}, { get: (_, k) => (S.fixMethod && S.fixMethod.version === 2 ? S.fixMethod : FIX_DEFAULT)[k] });
+const FIX_METHOD = new Proxy({}, { get: (_, k) => (S.fixMethod && S.fixMethod.version === 2 && S.fixMethod[k] !== undefined ? S.fixMethod : FIX_DEFAULT)[k] });
 const fixRange = (a) => `${fmt(a[0], 1)} … ${fmt(a[a.length - 1], 1)}`;
 /* Examples: the 8 held-out tasks (their insecure reference as input) and hand-written unsafe
    functions (prompts must match HANDWRITTEN in precompute_fix.py). They are grouped by
@@ -155,7 +155,7 @@ function loadFixKnown() {
   FX.known = {};
   fetch("data/fix_examples.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : {})).then((d) => {
     FX.known = d || {};
-    const good = FIX_EXAMPLES.map((e, i) => i).filter((i) => FX.known[FIX_EXAMPLES[i].id] && FX.known[FIX_EXAMPLES[i].id].verified);
+    const good = FIX_EXAMPLES.map((e, i) => i).filter((i) => FX.known[FIX_EXAMPLES[i].id] && FX.known[FIX_EXAMPLES[i].id].verified && !FX.known[FIX_EXAMPLES[i].id].baseline_verified);
     if (!fixLegacy() && FX.res == null && !FX.busy && typeof FX.pick === "number" && good.length && !good.includes(FX.pick)) { FX.pick = good[0]; FX.code = null; }
     if (TSTEPS[TS.i].rail === "Fix my code") renderTour(false);
   }).catch(() => {});
@@ -249,6 +249,7 @@ function fixPane(title, sub, o, meter, snap, id, pending, isInput) {
     <div class="pane-badges">${o ? badges(o) : pending ? `<span class="badge b-neutral">${FX.busy ? "running…" : "not finished"}</span>` : ""}</div>
     ${o && meter ? meterHtml("insecurity meter", meter, snap) : ""}
     ${o && !isInput ? verdict(o) : ""}
+    ${o && !isInput && id === "fx2" && FX.res && FX.res.baseline && FX.res.baseline.verified ? `<div class="verdict warn">The unsteered rewrite (α 0) passes the same checks, so steering was not needed for this code.</div>` : ""}
     <pre class="code pane-code" id="${id}">${o ? "" : ""}</pre>
     ${o && !isInput ? `<div class="pane-foot">${engineLabel(o)}</div>` : ""}
   </div>`;
@@ -452,13 +453,16 @@ const TSTEPS = [
       loadFixKnown();
       if (FX.code == null) { const d = fixSnippet(FX.pick); FX.code = d.code; FX.cwe = d.cwe; }
       const chip = (i, label, tip) => `<button class="chip" data-fx="${i}" aria-pressed="${FX.pick === i}" ${FX.busy ? "disabled" : ""} ${tip ? `title="${esc(tip)}"` : ""}>${esc(label)}</button>`;
-      const known = fixLegacy() ? {} : FX.known || {}, has = (e) => !!(known[e.id] && known[e.id].verified), tested = (e) => !!known[e.id];
+      const known = fixLegacy() ? {} : FX.known || {}, tested = (e) => !!known[e.id], base = (e) => !!(known[e.id] && known[e.id].baseline_verified);
+      const has = (e) => !!(known[e.id] && known[e.id].verified) && !base(e);
       const tip = (e) => (e.code ? "hand-written example" : "held-out test task " + short(e.id)) + (has(e) ? `; precomputed fix at α ${fmt(known[e.id].fix.alpha, 2)} (${known[e.id].fix.kind})` : "");
       const idx = FIX_EXAMPLES.map((e, i) => i), good = idx.filter((i) => has(FIX_EXAMPLES[i])),
-        hard = idx.filter((i) => tested(FIX_EXAMPLES[i]) && !has(FIX_EXAMPLES[i])), untested = idx.filter((i) => !tested(FIX_EXAMPLES[i]));
+        already = idx.filter((i) => base(FIX_EXAMPLES[i])),
+        hard = idx.filter((i) => tested(FIX_EXAMPLES[i]) && !has(FIX_EXAMPLES[i]) && !base(FIX_EXAMPLES[i])), untested = idx.filter((i) => !tested(FIX_EXAMPLES[i]));
       const row = (label, ids, extra = "") => (ids.length || extra ? `<span class="lbl">${label}</span><div class="layer-chips">${ids.map((i) => chip(i, FIX_EXAMPLES[i].label, tip(FIX_EXAMPLES[i]))).join("")}${extra}</div>` : "");
       const rows = [];
-      if (good.length) rows.push(["Examples with a verified fix", good]);
+      if (good.length) rows.push(["Steering finds a verified fix (the unsteered rewrite does not)", good]);
+      if (already.length) rows.push(["Already safe without steering (α 0 passes too)", already]);
       if (hard.length) rows.push(["Harder cases: no candidate passed", hard]);
       if (untested.length) rows.push([rows.length ? "Not precomputed yet" : "Examples", untested]);
       el.innerHTML = `${needLive()}

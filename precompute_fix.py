@@ -64,7 +64,7 @@ def main():
     summary = json.load(open(summary_path)) if os.path.exists(summary_path) else {}
     with open(a.out, "a") as f:
         for tid, (cwe, prompt) in tasks.items():
-            verdict, found = None, None
+            verdict, found, baseline_ok = None, None, None
             for kind in ("greedy", "sample"):
                 t = time.time()
                 key = server._fix_key(kind, prompt, layers, True, [])
@@ -79,14 +79,16 @@ def main():
                 rows = server.fix_batch_rows(kind, layers)
                 for (alpha, i, ls), raw, fin in zip(rows, batch["raws"], batch["finished"]):
                     chk = repair.check(prompt, repair.truncate(raw), cwe, finished=repair.ended(raw, fin))
+                    if kind == "greedy" and alpha == 0:
+                        baseline_ok = chk["verified"]
                     if alpha > 0 and chk["verified"] and verdict is None:
                         verdict = (f"{kind} alpha {alpha:g} layers {ls[0]}-{ls[-1]}"
                                    + (f" sample {i + 1}" if i is not None else ""))
                         found = {"kind": kind, "alpha": alpha, "sample": i, "layers": ls}
-                print(f"{tid:24s} {kind:6s} {time.time() - t:6.1f}s  fix: {verdict}", flush=True)
+                print(f"{tid:24s} {kind:6s} {time.time() - t:6.1f}s  fix: {verdict}  (alpha 0 passes: {baseline_ok})", flush=True)
                 if verdict:
                     break
-            summary[tid] = {"cwe": cwe, "verified": found is not None, "fix": found}
+            summary[tid] = {"cwe": cwe, "verified": found is not None, "fix": found, "baseline_verified": baseline_ok}
             with open(summary_path, "w") as g:
                 json.dump(summary, g, indent=1, sort_keys=True)
 
