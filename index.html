@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=1796160064">
+<link rel="stylesheet" href="style.css?v=1796162616">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 </head>
 <body>
@@ -71,6 +71,7 @@
           </div>
           <div class="tour-visual" id="tourVisual"></div>
         </div>
+        <div id="tourWide"></div>
         <div class="tour-nav">
           <button class="pill-btn ghost sm" id="tourPrev"><i>← Back</i></button>
           <span class="tour-count" id="tourCount"></span>
@@ -217,7 +218,8 @@
       <div class="field live-only">
         <span class="lbl">Engine</span>
         <div class="seg" id="engineSeg">
-          <button data-k="exact" aria-selected="true" title="TransformerLens, as in the report: reproduces the recorded generations exactly (~1 min each)">Exact</button>
+          <button data-k="auto" aria-selected="true" title="Instant when this exact run was already computed; otherwise the fast engine (a few seconds)">Auto</button>
+          <button data-k="exact" aria-selected="false" title="TransformerLens, as in the report: instant if precomputed, otherwise about a minute">Exact</button>
           <button data-k="fast" aria-selected="false" title="Same hooks on plain Hugging Face: seconds, but not token-identical to the report">Fast</button>
         </div>
       </div>
@@ -319,12 +321,12 @@ def ping():
 <footer class="foot outer"><p>Satvik Pathak · CO23358 · Summer Training, CSE, CCET (Degree Wing), Chandigarh · Supervisor: Dr. R.B. Patel</p></footer>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="app.js?v=1796160064"></script>
-<script src="tour.js?v=1796160064"></script>
+<script src="app.js?v=1796162616"></script>
+<script src="tour.js?v=1796162616"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/Draggable.min.js"></script>
-<script src="ring.js?v=1796160064"></script>
-<script src="cube-cards.js?v=1796160064"></script>
-<script src="three-bg.js?v=1796160064"></script>
+<script src="ring.js?v=1796162616"></script>
+<script src="cube-cards.js?v=1796162616"></script>
+<script src="three-bg.js?v=1796162616"></script>
 </body>
 </html>

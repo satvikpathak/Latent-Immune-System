@@ -457,3 +457,32 @@ button.pill-btn { font-family: "Funnel Display", sans-serif; }
 #ringDrag:active { cursor: grabbing; }
 .ring-ctrls { display: flex; gap: 10px; justify-content: center; margin-top: 4px; }
 @media (max-width: 640px) { .ring-stage { height: 400px; } .ring-wrap { width: 240px; height: 300px; } }
+
+/* Fix my code: full-width, organised result panes */
+#tourWide:empty { display: none; }
+#tourWide { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
+.wide-h { font-size: 15px !important; margin: 0 0 12px !important; }
+.fix-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 0; }
+@media (max-width: 1000px) { .fix-grid { grid-template-columns: 1fr; } }
+.pane { display: flex; flex-direction: column; gap: 10px; min-width: 0; border: 1px solid var(--border); border-radius: 18px; padding: 16px; background: var(--surface); }
+.pane-title { font-size: 16px; font-weight: 600; }
+.pane-sub { font: 500 13px "JetBrains Mono", monospace; color: var(--text-2); margin-left: 6px; }
+.pane-badges { display: flex; gap: 6px; flex-wrap: wrap; min-height: 24px; }
+.pane-badges .badge { margin-left: 0; font-size: 12.5px; padding: 3px 10px; }
+.pane-code { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; min-height: 300px; max-height: 560px; margin: 0; }
+.pane-foot { font: 12px "JetBrains Mono", monospace; color: var(--muted); }
+.verdict { font-size: 14px; line-height: 1.45; padding: 10px 12px; border-radius: 12px; }
+.verdict.good { background: var(--good-bg); color: var(--good); }
+.verdict.warn { background: var(--warn-bg); color: var(--warn); }
+.verdict.bad { background: var(--crit-bg); color: var(--crit); }
+.hint-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.hint-row .cap { margin: 0; }
+.strip { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 14px !important; }
+@media (max-width: 900px) { .strip { grid-template-columns: 1fr !important; } }
+.strip-card { display: flex; flex-direction: column; gap: 8px; padding: 14px !important; border-radius: 18px !important; }
+.strip-code { white-space: pre-wrap; word-break: break-word; font-size: 12px !important; min-height: 180px; max-height: 320px !important; margin: 0; }
+.tried { display: flex; flex-wrap: wrap; gap: 8px; }
+.tried-chip { font: 500 12.5px "JetBrains Mono", monospace; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); }
+.tried-chip.ok { background: var(--good-bg); color: var(--good); border-color: transparent; }
+.tried-chip.bad { background: var(--crit-bg); color: var(--crit); border-color: transparent; }
+.tried-chip.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
