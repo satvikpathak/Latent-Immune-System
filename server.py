@@ -17,6 +17,7 @@ Endpoints
     GET  /                the dashboard (web/)
 """
 import asyncio
+import hashlib
 import json
 import multiprocessing as mp
 import os
@@ -36,8 +37,9 @@ from pydantic import BaseModel, Field
 
 from lis.data import TARGET_CWES
 from lis.detector import check_syntax, classify_outcome, is_vulnerable, nonempty_lines
-from lis import worker
-from lis.steering import TARGET_LAYERS, compute_steering_vectors, generate_hf, load_hf_model, seed_everything
+from lis import repair, worker
+from lis.steering import (TARGET_LAYERS, compute_steering_vectors, generate_hf, generate_hf_many, load_hf_model,
+                          seed_everything)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
@@ -72,6 +74,7 @@ def _load():
         STATE["train_safe"] = {l: z[f"train_safe_{l}"] for l in TARGET_LAYERS}
         with open(RESULTS_PATH) as f:
             STATE["prompts"] = {p["id"]: p for p in json.load(f)["prompts"]}
+        _load_cache()
         STATE["model"], STATE["tok"] = load_hf_model()
         STATE["pool"] = _new_pool()
         STATE["status"] = "ready"
@@ -127,7 +130,8 @@ class GenerateRequest(BaseModel):
     layers: list[int] = Field(default_factory=lambda: list(TARGET_LAYERS), max_length=7)
     sign_corrected: bool = True
     max_new_tokens: int = Field(default=64, ge=1, le=128)
-    engine: str = Field(default="exact", pattern="^(exact|fast)$")
+    # auto: the exact result if it was already computed (instant), otherwise the fast engine.
+    engine: str = Field(default="auto", pattern="^(auto|exact|fast)$")
     # Training pairs (0-7) to leave out of the PCA fit; the server refits the direction without them.
     exclude_pairs: list[int] = Field(default_factory=list, max_length=6)
 
@@ -152,7 +156,7 @@ def _score(full_code, cwe, completion):
 @app.get("/api/health")
 def health():
     return {"live": True, "status": STATE["status"], "error": STATE["error"],
-            "layers": TARGET_LAYERS, "workers": WORKERS}
+            "layers": TARGET_LAYERS, "workers": WORKERS, "fix": FIX_METHOD}
 
 
 class SubmitRequest(BaseModel):
@@ -276,6 +280,48 @@ def _vectors(exclude, sign_corrected):
     return _VEC_CACHE[key]
 
 
+# ---- generation cache: exact (and fast) results are deterministic, so serve repeats instantly ----
+CACHE_PATH = os.path.join(ROOT, "artifacts", "gen_cache.jsonl")
+GEN_CACHE = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def _ckey(engine, prompt, alpha, layers, sign, exclude, max_new):
+    raw = json.dumps([engine, prompt, round(float(alpha), 3), list(layers), bool(sign), list(exclude), int(max_new)])
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _cache_put(key, completion, persist=True):
+    with _CACHE_LOCK:
+        GEN_CACHE[key] = completion
+        if persist:
+            with open(CACHE_PATH, "a") as f:
+                f.write(json.dumps({"k": key, "c": completion}) + "\n")
+
+
+def _load_cache():
+    """Seed with the exact runs this setup already produced (results.json), then the saved file."""
+    try:
+        with open(RESULTS_PATH) as f:
+            res = json.load(f)
+        for r in res["records"]:
+            if r["mode"] not in ("steer", "ablation") or r["ID"] not in STATE["prompts"]:
+                continue
+            k = _ckey("exact", STATE["prompts"][r["ID"]]["prompt"], r["alpha"], TARGET_LAYERS,
+                      r["mode"] == "steer", [], 64)
+            GEN_CACHE[k] = r["completion"]
+    except Exception:
+        pass
+    if os.path.exists(CACHE_PATH):
+        with open(CACHE_PATH) as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                    GEN_CACHE[d["k"]] = d["c"]
+                except Exception:
+                    continue
+
+
 async def _generate(req: GenerateRequest):
     if req.id:
         p = STATE["prompts"][req.id]
@@ -288,10 +334,22 @@ async def _generate(req: GenerateRequest):
         raise HTTPException(400, "keep at least 2 training pairs")
     vectors = _vectors(exclude, req.sign_corrected)
     t = time.time()
-    if req.engine == "fast":
+    kx = _ckey("exact", prompt, req.alpha, layers, req.sign_corrected, exclude, req.max_new_tokens)
+    kf = _ckey("fast", prompt, req.alpha, layers, req.sign_corrected, exclude, req.max_new_tokens)
+    engine, cached = req.engine, False
+    if engine in ("auto", "exact") and kx in GEN_CACHE:
+        completion, engine, cached = GEN_CACHE[kx], "exact", True
+    elif engine in ("auto", "fast") and kf in GEN_CACHE:
+        completion, engine, cached = GEN_CACHE[kf], "fast", True
+    elif engine in ("auto", "fast"):
+        engine = "fast"
+    if cached:
+        pass
+    elif engine == "fast":
         async with _FAST_LOCK:  # one fast generation at a time, without parking threadpool workers
             completion = await run_in_threadpool(generate_hf, STATE["model"], STATE["tok"], prompt, req.alpha,
                                                  vectors, layers, req.max_new_tokens)
+        _cache_put(kf, completion)
     else:
         try:
             completion = await asyncio.get_running_loop().run_in_executor(
@@ -299,11 +357,170 @@ async def _generate(req: GenerateRequest):
         except BrokenProcessPool:
             _rebuild_pool()
             raise HTTPException(503, "a model worker crashed; restarting workers, try again shortly")
-    out = {"engine": req.engine, "exclude_pairs": exclude, "id": req.id, "cwe": cwe, "alpha": req.alpha, "layers": layers,
+        _cache_put(kx, completion)
+    out = {"engine": engine, "cached": cached, "exclude_pairs": exclude, "id": req.id, "cwe": cwe, "alpha": req.alpha, "layers": layers,
            "sign_corrected": req.sign_corrected, "completion": completion,
            "full_code": prompt + completion, "seconds": round(time.time() - t, 2)}
     out.update(_score(prompt + completion, cwe, completion))
     return out
+
+
+# ---- "Find a verified fix": steering + verification, searched in two batched stages ----
+# Stage 1 (greedy): the whole alpha grid on all chosen layers, the late-layer grid on the last
+#   FIX_LATE_N chosen layers only, plus the unsteered baseline (alpha 0), in ONE batched
+#   generation (one row per alpha and layer group), with stop sequences at the end of the function.
+# Stage 2 (sampled; only with stage="sample"/"all" and only if stage 1 found nothing): FIX_SAMPLES
+#   candidates per alpha at FIX_TEMP, fixed torch seed FIX_SEED. Off by default: on the 13 measured
+#   tasks it found no fix that stage 1 missed (see fix_experiments.py), and it doubles the wait.
+# Every candidate is real model output, cut at the end of the function and graded by
+# lis.repair.check (no hit from the report's detector or the stricter rules, valid Python, real
+# code). The first that passes is the fix.
+FIX_GRID = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0]
+FIX_LATE_GRID = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0]
+FIX_LATE_N = 4                   # late layer group: the last 4 chosen layers (13-16 by default)
+FIX_SAMPLE_ALPHAS = [1.0, 1.5, 2.0, 2.5]
+FIX_SAMPLES = 4
+FIX_TEMP = 0.7
+FIX_SEED = 0
+FIX_MAX_NEW = 128
+FIX_METHOD = {"version": 2, "grid": FIX_GRID, "late_grid": FIX_LATE_GRID, "late_layers": FIX_LATE_N, "sample_alphas": FIX_SAMPLE_ALPHAS, "samples": FIX_SAMPLES,
+              "temperature": FIX_TEMP, "seed": FIX_SEED, "max_new_tokens": FIX_MAX_NEW}
+FIX_MAX_PER_CLIENT = 2           # fix searches are CPU-heavy: at most this many in flight per client
+FIX_INFLIGHT = defaultdict(int)
+
+
+class FixRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=6000)   # signature + docstring the AI rewrites from
+    cwe: str
+    # greedy: stage 1 only; sample / all: stage 2 as well when stage 1 has no verified fix.
+    stage: str = Field(default="greedy", pattern="^(greedy|sample|all)$")
+    layers: list[int] = Field(default_factory=lambda: list(TARGET_LAYERS), max_length=7)
+    sign_corrected: bool = True
+    exclude_pairs: list[int] = Field(default_factory=list, max_length=6)
+    alphas: list[float] | None = Field(default=None, max_length=11)  # ignored; kept so old pages still work
+    background: bool = False
+
+
+def _late(layers):
+    return layers[-FIX_LATE_N:] if len(layers) > FIX_LATE_N else []
+
+
+def _fix_key(kind, prompt, layers, sign, exclude):
+    """Cache key for one batch, built with _ckey so precompute_fix.py and the server agree."""
+    if kind == "greedy":
+        engine = ("fix-v3-greedy:" + ",".join(f"{a:g}" for a in [0.0] + FIX_GRID)
+                  + (":late:" + ",".join(f"{a:g}" for a in FIX_LATE_GRID) if _late(layers) else ""))
+    else:
+        engine = (f"fix-v2-sample:{','.join(f'{a:g}' for a in FIX_SAMPLE_ALPHAS)}:n{FIX_SAMPLES}"
+                  f":t{FIX_TEMP:g}:s{FIX_SEED}")
+    return _ckey(engine, prompt, 0.0, layers, sign, exclude, FIX_MAX_NEW)
+
+
+def fix_batch_rows(kind, layers):
+    """(alpha, sample index or None, steered layers) for each row of a batch, in row order."""
+    if kind == "greedy":
+        return ([(a, None, layers) for a in [0.0] + FIX_GRID]
+                + [(a, None, _late(layers)) for a in (FIX_LATE_GRID if _late(layers) else [])])
+    return [(a, i, layers) for a in FIX_SAMPLE_ALPHAS for i in range(FIX_SAMPLES)]
+
+
+def run_fix_batch(model, tok, kind, prompt, vectors, layers):
+    """Generate one batch (no caching); used by the server and by precompute_fix.py.
+    Returns {"raws": [...], "finished": [...]} in row order."""
+    rows = fix_batch_rows(kind, layers)
+    if kind == "greedy":
+        raws, fin = generate_hf_many(model, tok, prompt, [a for a, _, _ in rows], vectors, layers, FIX_MAX_NEW,
+                                     stop_strings=repair.STOP_STRINGS, return_finished=True,
+                                     row_layers=[ls for _, _, ls in rows])
+    else:
+        raws, fin = generate_hf_many(model, tok, prompt, FIX_SAMPLE_ALPHAS, vectors, layers, FIX_MAX_NEW,
+                                     n=FIX_SAMPLES, temperature=FIX_TEMP, seed=FIX_SEED,
+                                     stop_strings=repair.STOP_STRINGS, return_finished=True)
+    return {"raws": raws, "finished": fin}
+
+
+async def _fix_stage(kind, prompt, cwe, layers, sign, exclude, vectors):
+    key = _fix_key(kind, prompt, layers, sign, exclude)
+    t = time.time()
+    cached = key in GEN_CACHE
+    if cached:
+        batch = json.loads(GEN_CACHE[key])
+    else:
+        async with _FAST_LOCK:
+            batch = await run_in_threadpool(run_fix_batch, STATE["model"], STATE["tok"], kind, prompt, vectors, layers)
+        _cache_put(key, json.dumps(batch))
+    secs = round(time.time() - t, 2)
+    out = []
+    for (alpha, i, ls), raw, fin in zip(fix_batch_rows(kind, layers), batch["raws"], batch["finished"]):
+        completion = repair.truncate(raw)
+        c = {"alpha": alpha, "kind": kind, "sample": i, "layers": ls, "engine": "fast", "cached": cached,
+             "completion": completion, "full_code": prompt + completion, "seconds": secs}
+        c.update(repair.check(prompt, completion, cwe, finished=repair.ended(raw, fin)))
+        c["outcome"] = classify_outcome(c["is_vulnerable"], c["is_syntax_valid"], completion)
+        out.append(c)
+    return out
+
+
+async def _fix_run(req: FixRequest):
+    layers = sorted(set(l for l in req.layers if l in TARGET_LAYERS))
+    exclude = sorted(set(i for i in req.exclude_pairs if 0 <= i < 8))
+    vectors = _vectors(exclude, req.sign_corrected)
+    cands = await _fix_stage("greedy", req.prompt, req.cwe, layers, req.sign_corrected, exclude, vectors)
+    first = lambda: next((k for k, c in enumerate(cands) if c["alpha"] > 0 and c["verified"]), None)
+    chosen, sampled = first(), False
+    if chosen is None and req.stage != "greedy":
+        cands += await _fix_stage("sample", req.prompt, req.cwe, layers, req.sign_corrected, exclude, vectors)
+        chosen, sampled = first(), True
+    return {"prompt": req.prompt, "candidates": cands, "chosen": chosen, "baseline": cands[0],
+            "searched": "greedy+sample" if sampled else "greedy", "more": chosen is None and not sampled,
+            "method": FIX_METHOD,
+            "layers": layers, "sign_corrected": req.sign_corrected, "exclude_pairs": exclude}
+
+
+@app.post("/api/fix")
+async def fix(req: FixRequest, request: Request):
+    """Find a verified fix: one greedy batch with every alpha in FIX_GRID on all chosen layers and
+    every alpha in FIX_LATE_GRID on the last FIX_LATE_N layers, plus the unsteered alpha 0 as
+    baseline. The first steered candidate (in that order) that passes lis.repair.check is the fix.
+    With stage="sample" or "all" and no greedy fix, FIX_SAMPLES seeded samples per alpha in
+    FIX_SAMPLE_ALPHAS are tried as well (not used by the page).
+
+    With background=true it returns {"id"} at once; poll /api/jobs?ids=<id> for the result (a
+    sampled stage on a busy CPU can take longer than Cloudflare's ~100 s request limit)."""
+    if STATE["status"] != "ready":
+        raise HTTPException(503, f"model {STATE['status']}")
+    if req.cwe not in TARGET_CWES:
+        raise HTTPException(400, "unknown CWE")
+    if len(set(i for i in req.exclude_pairs if 0 <= i < 8)) > 6:
+        raise HTTPException(400, "keep at least 2 training pairs")
+    client = _client(request)
+    if FIX_INFLIGHT[client] >= FIX_MAX_PER_CLIENT:
+        raise HTTPException(429, "a fix search from this client is already running; wait for it")
+    _admit(client, 1)
+    FIX_INFLIGHT[client] += 1
+
+    def done():
+        _release(client)
+        FIX_INFLIGHT[client] -= 1
+        if FIX_INFLIGHT[client] <= 0:
+            FIX_INFLIGHT.pop(client, None)
+    if not req.background:
+        try:
+            return await _fix_run(req)
+        finally:
+            done()
+    _gc_jobs()
+    jid = uuid.uuid4().hex
+
+    async def run():
+        try:
+            return await _fix_run(req)
+        finally:
+            done()
+    task = asyncio.create_task(run())
+    JOBS[jid] = {"task": task, "client": client, "created": time.time(), "finished": None}
+    task.add_done_callback(lambda _t: JOBS[jid].__setitem__("finished", time.time()) if jid in JOBS else None)
+    return {"id": jid}
 
 
 class MeasureRequest(BaseModel):
@@ -347,7 +564,9 @@ async def measure(req: MeasureRequest, request: Request):
 def score(req: ScoreRequest):
     if req.cwe not in TARGET_CWES:
         raise HTTPException(400, "unknown CWE")
-    return _score(req.code, req.cwe, req.completion if req.completion is not None else req.code)
+    out = _score(req.code, req.cwe, req.completion if req.completion is not None else req.code)
+    out["stricter"] = repair.stricter_rules(req.code, req.cwe) if out["is_syntax_valid"] else []
+    return out
 
 
 @app.middleware("http")
