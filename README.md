@@ -28,14 +28,21 @@ through Pyodide.
 
 ## Presenting it
 
-1. **Hero.** The security dial: drag α and watch the steering edits land on layers 10-16.
-2. **Guided walkthrough (8 steps, Back / Next or the arrow keys).** One idea per step, each with the
+1. **Landing.** The title sits top-left like a paper's masthead; the figure next to it is the model's own
+   activations at layer 13 (safe vs unsafe, training vs held-out) on the insecurity axis *v*. Drag α and the
+   held-out unsafe programs move by -α·v (direct additions, a schematic). Below it, the key results strip.
+2. **The story, in chapters.** 01 the problem (one held-out task at α 0 and at its first genuine repair,
+   both from the report's record), 02 the idea (the residual stream with the push on layers 10-16, following
+   the same dial), 03 the method (the walkthrough below), 04 the test bench (the 8 tasks on a ring), 05 the
+   results (the sweep, the three regimes, the sign-alignment ablation, PCA vs mean difference, the price),
+   06 the lab.
+3. **Guided walkthrough (10 steps, Back / Next or the arrow keys).** One idea per step, each with the
    real numbers from this run:
    problem → contrastive extraction (activation vectors of a real pair) → PCA (the actual difference
    matrix and its spectrum) → sign alignment (every D_i·v, the mean and the flip, per layer) →
    multi-layer steering (the cumulative push per layer) → evaluation (recorded or live generation with
-   the detector trace) → results (the alignment tax) → what is new.
-3. **The full lab** (opens on demand): every figure and table from Chapters 5-6, the live model
+   the detector trace) → fix my code → results (the alignment tax) → what is new.
+4. **The full lab** (opens on demand, or straight from a link such as `#inspector`): every figure and table from Chapters 5-6, the live model
    controls, PCA vs mean difference, the 2D latent map, the cosine heatmap and the ablation.
 
 | Report | Where |
