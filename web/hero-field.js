@@ -420,10 +420,12 @@ void main() {
     window.scrollTo({ top: F.top + (v / AMAX) * F.run, behavior: "instant" });
   });
 
-  if (inp) inp.addEventListener("change", () => {
-    if (sending || !F.pinned || typeof HERO === "undefined") return;
-    setTimeout(() => { const v = Math.round(clamp(+inp.value, 0, AMAX) * 100) / 100; F.lastSync = v; HERO.cont = v; drawHero(); }, 0);
-  });
+  // capture phase on the document: read the released value before the app handler snaps it
+  if (inp) document.addEventListener("change", (e) => {
+    if (e.target !== inp || sending || !F.pinned || typeof HERO === "undefined") return;
+    const v = Math.round(clamp(+inp.value, 0, AMAX) * 100) / 100;
+    setTimeout(() => { F.lastSync = v; HERO.cont = v; drawHero(); inp.value = v.toFixed(2); }, 0);
+  }, true);
 
   /* Past the landing (the pin has released, or without a pin the hero is half gone) the spiders park. */
   let parked = null;
