@@ -8,9 +8,10 @@
   const reduce = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const byId = (id) => document.getElementById(id);
   // results.json can be slow on a mobile link: keep waiting (cheap timer) for up to two minutes
-  const whenData = (fn, tries = 0) => {
+  const whenData = (fn, tries = 0, onGiveUp) => {
     if (typeof S !== "undefined" && S.data) return fn();
-    if (tries < 330) setTimeout(() => whenData(fn, tries + 1), tries < 100 ? 50 : 500);
+    if (tries < 330) setTimeout(() => whenData(fn, tries + 1, onGiveUp), tries < 100 ? 50 : 500);
+    else if (onGiveUp) onGiveUp();
   };
 
   /* ---------- deep links into the lab: open it first, then scroll ---------- */
@@ -18,15 +19,16 @@
     let el = null;
     try { el = hash && hash.length > 1 ? document.querySelector(hash) : null; } catch (e) { return false; }
     const lab = byId("lab");
-    if (!el || !lab || !lab.contains(el)) return false;
+    if (!el || !lab || !lab.contains(el)) { goTo.pending = null; return false; }
     // one pending jump at a time: the latest link wins
     const first = !goTo.pending;
     goTo.pending = { el, smooth };
     if (first) whenData(() => {
+      if (!goTo.pending) return; // the reader went elsewhere meanwhile
       const { el, smooth } = goTo.pending; goTo.pending = null;
       if (lab.hidden && typeof openLab === "function") openLab();
       requestAnimationFrame(() => requestAnimationFrame(() => el.scrollIntoView({ behavior: smooth && !reduce() ? "smooth" : "auto", block: "start" })));
-    });
+    }, 0, () => { goTo.pending = null; });
     return true;
   }
   document.addEventListener("click", (ev) => {
