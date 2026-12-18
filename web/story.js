@@ -34,7 +34,19 @@
     if (goTo(a.getAttribute("href"), true)) { ev.preventDefault(); history.pushState(null, "", a.getAttribute("href")); }
   });
   window.addEventListener("hashchange", () => goTo(location.hash, true));
-  if (location.hash) goTo(location.hash, false);
+  if (location.hash && !goTo(location.hash, false)) {
+    // a link to a section on the page: content above it (the walkthrough) is drawn after the
+    // browser has jumped, so land on it again once things settle, unless the reader has moved
+    let moved = false;
+    const stop = () => (moved = true);
+    ["wheel", "touchstart", "keydown", "pointerdown"].forEach((t) => window.addEventListener(t, stop, { once: true, passive: true }));
+    const gen = goTo.gen;
+    whenData(() => setTimeout(() => {
+      let el = null;
+      try { el = document.querySelector(location.hash); } catch (e) {}
+      if (el && !moved && gen === goTo.gen) el.scrollIntoView({ block: "start" });
+    }, 700));
+  }
 
   /* ---------- current section in the nav ---------- */
   const navLinks = [...document.querySelectorAll(".nav-links a")];
