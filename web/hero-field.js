@@ -17,7 +17,7 @@
 "use strict";
 (function () {
   const hero = document.getElementById("top");
-  const canvas = document.getElementById("heroField");
+  let canvas = document.getElementById("heroField");
   if (!hero || !canvas) return;
   const motionQ = window.matchMedia("(prefers-reduced-motion: reduce)");
   const coarse = window.matchMedia("(pointer: coarse)").matches;
@@ -152,8 +152,9 @@ void main() {
     const A = alphasOf(recs);
     if (!A.length) return null;
     const near = A.reduce((b, x) => (Math.abs(x - alpha) < Math.abs(b - alpha) ? x : b), A[0]);
-    const flags = F.ids.map((id) => { const r = recs.find((q) => q.ID === id && +q.alpha === near); return r ? (r.is_vulnerable ? 1 : 0) : 0; });
-    return { near, flags, n: recs.filter((q) => +q.alpha === near).length };
+    // 1 = flagged, 0 = not flagged, null = no recorded answer for that task at that alpha
+    const flags = F.ids.map((id) => { const r = recs.find((q) => q.ID === id && +q.alpha === near); return r ? (r.is_vulnerable ? 1 : 0) : null; });
+    return { near, flags, n: flags.filter((f) => f !== null).length };
   }
 
   // ---------- layout: where the cloud sits, in clip space ----------
@@ -187,7 +188,7 @@ void main() {
       gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
       gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-    } catch (e) { return false; }
+    } catch (e) { swapCanvas(); return false; }
     gl.useProgram(prog);
     const U = {};
     ["uA", "uHot", "uShift", "uC", "uK", "uMouse", "uMouseSlow", "uAlpha", "uAlphaSlow", "uT", "uIntro", "uScroll", "uAspect", "uPx", "uYaw", "uPitch", "uSig", "uMouseOn", "uDust", "uInk", "uHotC"]
@@ -211,7 +212,17 @@ void main() {
     };
     attr(P, "aP", 4); attr(Q, "aS", 2);
     gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
-    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); stop(); F.gl = null; hero.classList.remove("has-field"); });
+    if (!F.hooked) {
+      F.hooked = true;
+      canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); stop(); F.gl = null; F.lost = true; hero.classList.remove("has-field"); });
+      canvas.addEventListener("webglcontextrestored", () => {
+        F.lost = false;
+        let ok = false;
+        try { ok = initGL(); } catch (err) { ok = false; }
+        if (ok) hero.classList.add("has-field");
+        kick();
+      });
+    }
     F.gl = { gl, U, N };
     return true;
   }
@@ -233,6 +244,14 @@ void main() {
     gl.uniform1f(U.uDust, dark() ? 0.22 : 0.3);
     gl.uniform3fv(U.uInk, F.ink); gl.uniform3fv(U.uHotC, F.hotC);
     gl.drawArrays(gl.POINTS, 0, Math.min(N, F.count));
+  }
+
+  /* A canvas that already holds a WebGL context can never give a 2D one: replace it. */
+  function swapCanvas() {
+    const c = canvas.cloneNode(false);
+    canvas.replaceWith(c);
+    canvas = c; F.ctx2d = null;
+    canvas.width = Math.round(F.w * F.dpr); canvas.height = Math.round(F.h * F.dpr);
   }
 
   /* No WebGL: the same layout as a Canvas 2D still (anchors as soft clusters), redrawn on changes. */
@@ -288,7 +307,7 @@ void main() {
     if (key !== callKey) {
       callKey = key;
       const id = (F.ids[i] || "").replace(/\.py$/, "");
-      call.innerHTML = `<small>held-out task · ${id}</small>` + (o ? (flag ? `<span class="hc-bad">answer flagged unsafe at α ${fmt1(o.near)}</span>` : `<span class="hc-ok">answer not flagged at α ${fmt1(o.near)}</span>`) : "");
+      call.innerHTML = `<small>held-out task · ${id}</small>` + (o ? (flag === 1 ? `<span class="hc-bad">answer flagged unsafe at α ${fmt1(o.near)}</span>` : flag === 0 ? `<span class="hc-ok">answer not flagged at α ${fmt1(o.near)}</span>` : `<span class="hc-ok">no recorded answer at α ${fmt1(o.near)}</span>`) : "");
       F.callW = call.offsetWidth;
     }
     const cw = F.callW || 0;
@@ -302,7 +321,7 @@ void main() {
   function setReadout() {
     const ro = $("fieldReadout");
     if (!ro || !F.out) return;
-    const k = F.out.flags.reduce((s, x) => s + x, 0), n = F.out.flags.length;
+    const k = F.out.flags.filter((x) => x === 1).length, n = F.out.n;
     const src = typeof sources === "function" ? (sources().find((s) => s.key === S.source) || {}).label : "";
     ro.innerHTML = `<span>unsafe answers <b>${k} of ${n}</b> held-out tasks at α ${fmt1(F.out.near)}</span>${src ? `<span class="fr-src">${src}</span>` : ""}`;
   }
@@ -324,7 +343,7 @@ void main() {
     if (F.samp) { const vr = (pin || hero).getBoundingClientRect(); F.vx = vr.left; F.vy = vr.top; }
     const dt = Math.min(0.05, (now - (F.last || now)) / 1000);
     F.last = now;
-    const still = reduce();
+    const still = reduce() || !F.gl;
     F.t = still ? 0 : (now - F.t0) / 1000;
     F.intro = still ? 1 : clamp((now - F.introStart) / 2600, 0, 1);
     const e = (k) => (still ? 1 : Math.min(1, dt * k));
@@ -339,8 +358,9 @@ void main() {
     F.yaw = still ? 0 : Math.sin(F.t * 0.09) * 0.2 + mx * 0.16;
     F.pitch = still ? -0.08 : -0.1 + my * 0.08;
     F.scroll = still ? 0 : clamp(window.scrollY / pinLen(), 0, 1);
-    hero.style.setProperty("--hero-p", F.scroll.toFixed(4));
-    if (F.gl) drawGL(); else draw2D();
+    const hp = F.scroll.toFixed(3);
+    if (hp !== F.hp) { F.hp = hp; hero.style.setProperty("--hero-p", hp); }
+    if (F.gl) drawGL(); else if (!F.lost) draw2D();
     drawCallout();
     if (F.samp) {
       for (let n = 0; n < F.samp.length; n++) { const q = F.samp[n], p = project(q[0], q[1], q[2], q[3]); F.sp[n * 2] = p[0] + F.vx; F.sp[n * 2 + 1] = p[1] + F.vy; }
@@ -368,20 +388,20 @@ void main() {
     }
   }
   function schedule() {
-    if (F.raf || !F.ready || !F.visible || document.hidden || reduce()) return;
+    if (F.raf || !F.ready || !F.visible || document.hidden || reduce() || !F.gl) return;
     F.raf = requestAnimationFrame(loop);
   }
   function stop() { if (F.raf) cancelAnimationFrame(F.raf); F.raf = 0; fl = 0; }
   /* Reduced motion: draw once now (and settle the glow) without an ongoing loop. */
   function still() { if (!F.ready) return; const t = performance.now(); F.last = t; step(t); }
-  function kick() { if (reduce()) still(); else schedule(); }
+  function kick() { if (reduce() || !F.gl) still(); else schedule(); }
 
   // ---------- public: called by drawHero() with the hero dial's value ----------
   function update(alpha) {
     F.alphaT = +alpha || 0;
     if (!loadData()) return;
     F.out = outcomes(F.alphaT);
-    if (F.out) F.out.flags.forEach((f, i) => (F.hotT[16 + i] = f));
+    if (F.out) F.out.flags.forEach((f, i) => (F.hotT[16 + i] = f ? 1 : 0));
     setReadout();
     if (!F.ready) start();
     kick();
@@ -396,7 +416,7 @@ void main() {
     F.t0 = F.introStart = performance.now();
     F.ready = true;
     hero.classList.add("has-field");
-    if (!F.out) { F.out = outcomes(F.alphaT); if (F.out) F.out.flags.forEach((f, i) => (F.hot[16 + i] = F.hotT[16 + i] = f)); setReadout(); }
+    if (!F.out) { F.out = outcomes(F.alphaT); if (F.out) F.out.flags.forEach((f, i) => (F.hot[16 + i] = F.hotT[16 + i] = f ? 1 : 0)); setReadout(); }
     else F.out.flags.forEach((f, i) => (F.hot[16 + i] = F.hotT[16 + i]));
     F.alpha = F.alphaSlow = F.alphaT;
     kick();
@@ -414,22 +434,31 @@ void main() {
     let raf = 0, stopped = false, lastSent = -1, sending = false;
     const send = (v, kind) => { sending = true; inp.value = v.toFixed(2); try { inp.dispatchEvent(new Event(kind, { bubbles: true })); } finally { sending = false; } };
     const cancel = () => { stopped = true; cancelAnimationFrame(raf); };
+    // ended by anything but another input: put the dial back to its resting value
+    const finish = () => { if (stopped) return; cancel(); send(to, "input"); send(to, "change"); };
+    document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-open-lab], a[href^='#']")) finish(); }, { capture: true, once: true });
     ["pointerdown", "keydown", "touchstart"].forEach((t) => inp.addEventListener(t, cancel, { once: true, passive: true }));
     // any input or change the sweep did not send itself (a reader, a test, the lab) ends it for good
     const foreign = () => { if (!sending) cancel(); };
     inp.addEventListener("input", foreign); inp.addEventListener("change", foreign);
+    // ...including the lab's own alpha slider and data-source buttons, which do not touch #heroAlpha
+    const labA = $("alpha"), srcSeg = $("sourceSeg");
+    if (labA) labA.addEventListener("input", cancel, { once: true });
+    if (srcSeg) srcSeg.addEventListener("click", cancel, { once: true });
     // after the current render pass (this runs inside drawHero), never re-entering it
     setTimeout(() => { if (!stopped) { send(0, "input"); F.alpha = F.alphaSlow = 0; } }, 0);
     setTimeout(() => {
-      if (stopped || !F.visible) return;
+      if (stopped) return;
+      if (!F.visible || window.scrollY > 40) { finish(); return; }
       const t0 = performance.now(), dur = 2600;
       const tick = (now) => {
         if (stopped) return;
+        if (!F.visible) { finish(); return; }
         const k = Math.min(1, (now - t0) / dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
         // whole-tenth steps: enough for a smooth dial, few enough lab re-renders
         const v = Math.round(to * e * 10) / 10;
         if (v !== lastSent) { lastSent = v; send(v, "input"); }
-        if (k < 1) raf = requestAnimationFrame(tick); else send(to, "change");
+        if (k < 1) raf = requestAnimationFrame(tick); else { stopped = true; send(to, "change"); }
       };
       raf = requestAnimationFrame(tick);
     }, 1900);
@@ -443,10 +472,10 @@ void main() {
     if (y < 0 || y > b.height) { F.mouseOnT = 0; return; }
     F.mt = [(x / F.w) * 2 - 1, 1 - (y / F.h) * 2];
     F.mouseOnT = e.pointerType === "touch" ? 0.6 : 1;
-    if (xyOut && F.box && F.M) {
+    if (xyOut && F.box && F.M && F.scroll < 0.02) {
       const fr = frameOf();
       const v = F.box.cx + ((F.mt[0] - fr.c[0]) / fr.k[0]) * F.box.hx, u = F.box.cy + ((F.mt[1] - fr.c[1]) / fr.k[1]) * F.box.hy;
-      xyOut.textContent = `v ${v.toFixed(2)} · pc2 ${u.toFixed(2)}`;
+      xyOut.textContent = `≈ v ${v.toFixed(1)} · pc2 ${u.toFixed(1)} (flat, before rotation)`;
     }
     // hover a held-out cluster to label it
     if (F.M) {
@@ -458,14 +487,17 @@ void main() {
   }
   window.addEventListener("pointermove", pointer, { passive: true });
   window.addEventListener("pointerdown", pointer, { passive: true });
-  hero.addEventListener("pointerleave", () => { F.mouseOnT = 0; F.hoverIdx = -1; kick(); });
+  const xyLabel = xyOut ? xyOut.textContent : "";
+  hero.addEventListener("pointerleave", () => { F.mouseOnT = 0; F.hoverIdx = -1; if (xyOut) xyOut.textContent = xyLabel; kick(); });
   document.addEventListener("visibilitychange", () => (document.hidden ? stop() : kick()));
   window.addEventListener("scroll", () => { if (F.visible) kick(); }, { passive: true });
   const onResize = () => { F.fr = null; resize(); kick(); };
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(onResize);
   window.addEventListener("resize", onResize);
   if ("ResizeObserver" in window) new ResizeObserver(onResize).observe(hero);
-  if ("IntersectionObserver" in window) new IntersectionObserver((es) => { F.visible = es[es.length - 1].isIntersecting; document.documentElement.classList.toggle("lis-past-hero", !F.visible); F.visible ? kick() : stop(); }).observe(hero);
+  if ("IntersectionObserver" in window) new IntersectionObserver((es) => { F.visible = es[es.length - 1].isIntersecting; document.documentElement.classList.toggle("lis-past-hero", !F.visible);
+    if (F.visible) { kick(); if (window.SpiderCursor) window.SpiderCursor.instances.forEach((s) => s.wake && s.wake()); } else stop();
+  }).observe(hero);
   new MutationObserver(() => { readColors(); kick(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   (motionQ.addEventListener ? motionQ.addEventListener("change", () => { stop(); kick(); }) : motionQ.addListener(() => { stop(); kick(); }));
 
@@ -484,4 +516,6 @@ void main() {
     },
   };
   window.LISField = { update, stats: () => ({ count: F.count, gl: !!F.gl, dpr: F.dpr, running: F.raf !== 0, alpha: F.alpha, hot: Array.from(F.hot.slice(16, 24)) }) };
+  // results.json may have loaded (and drawHero run) before this file: start from the dial as it is
+  if (typeof S !== "undefined" && S.data && $("heroAlpha")) update(+$("heroAlpha").value);
 })();

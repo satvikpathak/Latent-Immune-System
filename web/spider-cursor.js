@@ -67,6 +67,7 @@
     let field = null, lures = [];
     /** Last pointer position in host pixels (null before any input). */
     let lp = null;
+    let wokeAt = -Infinity;
 
     const canvas = document.createElement("canvas");
     canvas.setAttribute("aria-hidden", "true");
@@ -305,7 +306,7 @@
     }
     function schedule() {
       if (destroyed || reduce || raf || !visible || document.hidden) return;
-      if (performance.now() - max(lastInput, startedAt) > SLEEP_MS && !fieldNow()) { stop(); return; }
+      if (performance.now() - max(lastInput, startedAt, wokeAt) > SLEEP_MS && !fieldNow()) { stop(); return; }
       raf = requestAnimationFrame(loop);
     }
     function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; lastT = 0; slowSum = 0; slowN = 0; }
@@ -369,6 +370,8 @@
 
     const api = {
       running: () => raf !== 0,
+      /** Restart the loop after a sleep (the field came back on screen) without counting as input. */
+      wake() { wokeAt = performance.now(); schedule(); },
       /** Spider centres in host pixels, plus the host width (for tests). */
       positions: () => ({ w, spiders: spiders.map((sp) => sp.pos()) }),
       destroy() {
