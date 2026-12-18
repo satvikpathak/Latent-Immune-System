@@ -217,11 +217,14 @@ void main() {
       const glCanvas = canvas;
       glCanvas.addEventListener("webglcontextlost", (e) => {
         e.preventDefault(); stop(); F.gl = null; F.lost = true; hero.classList.remove("has-field");
+        hero.style.setProperty("--call-o", "0");
         // no restore within 3 s: give up on WebGL and show the Canvas 2D still on a fresh canvas
-        setTimeout(() => { if (F.lost && canvas === glCanvas) { swapCanvas(); F.lost = false; still(); } }, 3000);
+        clearTimeout(F.lostTimer);
+        F.lostTimer = setTimeout(() => { if (F.lost && canvas === glCanvas) { swapCanvas(); F.lost = false; still(); } }, 3000);
       });
       glCanvas.addEventListener("webglcontextrestored", () => {
         if (canvas !== glCanvas) return;
+        clearTimeout(F.lostTimer);
         F.lost = false;
         let ok = false;
         try { ok = initGL(); } catch (err) { ok = false; }
