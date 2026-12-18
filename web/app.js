@@ -20,7 +20,7 @@ const S = {
   liveRecords: [],
   layers: new Set([10, 11, 12, 13, 14, 15, 16]),
   sign: true,
-  engine: "exact",
+  engine: "auto",
   workers: 1,
   charts: {},
   busy: false,
@@ -426,7 +426,7 @@ function drawInspector() {
     renderCode($("steerCode"), promptOf(st), st.completion);
     $("steerBadges").innerHTML = badges(st);
     $("steerTitle").textContent = pv
-      ? `Live ${st.engine} · α = ${fmt(st.alpha, 1)} · layers ${st.layers.join(",")}${st.sign_corrected ? "" : " · raw sign"} · ${st.seconds}s`
+      ? `Live ${st.cached ? "exact · precomputed" : st.engine} · α = ${fmt(st.alpha, 1)} · layers ${st.layers.join(",")}${st.sign_corrected ? "" : " · raw sign"} · ${st.seconds}s`
       : `Steered · α = ${fmt(ca, 1)}`;
   } else { $("steerCode").textContent = "—"; $("steerBadges").innerHTML = ""; $("steerTitle").textContent = `Steered · α = ${fmt(ca, 1)}`; }
 }
@@ -482,10 +482,10 @@ async function runJobs(bodies, onEach, shouldStop = () => false) {
   const { ids } = await api("api/submit", { jobs: bodies });
   const left = new Map(ids.map((id, i) => [id, i]));
   const results = new Array(ids.length);
-  let errors = 0;
+  let errors = 0, polls = 0;
   while (left.size) {
     if (shouldStop()) break;
-    await new Promise((r) => setTimeout(r, 1500));
+    await new Promise((r) => setTimeout(r, polls++ ? 1200 : 250));  // cached results come back on the first poll
     const st = await api("api/jobs?ids=" + [...left.keys()].join(","));
     for (const [id, v] of Object.entries(st)) {
       if (v.state === "done" || v.state === "error" || v.state === "unknown") {
@@ -517,6 +517,7 @@ async function probeLive() {
     document.body.classList.add("live");
     $("scoreMode").textContent = " (on the live server)";
     S.workers = h.workers || 1;
+    S.fixMethod = h.fix || null;  // the fix search this server runs (absent on servers before v2)
     if (h.status === "ready") { S.liveReady = true; setStatus("live", "Live model ready"); if (window.onLiveReady) window.onLiveReady(); }
     else if (h.status === "error") setStatus("off", "Model failed to load");
     else { setStatus("wait", "Loading model…"); setTimeout(probeLive, 3000); }
@@ -539,7 +540,7 @@ function setBusy(b) {
 async function genLive() {
   if (!S.liveReady) return toast("The model is still loading…");
   setBusy(true);
-  toast(`Generating ${short(S.promptId)} at α = ${fmt(curAlpha(), 1)} (${S.engine === "exact" ? "exact engine, about a minute" : "fast engine"})…`, 0);
+  toast(`Generating ${short(S.promptId)} at α = ${fmt(curAlpha(), 1)} (${S.engine === "exact" ? "exact engine: instant if precomputed, else about a minute" : S.engine === "fast" ? "fast engine" : "auto: instant if precomputed, else a few seconds"})…`, 0);
   try {
     const want = { id: S.promptId, alpha: curAlpha(), source: S.source };
     const r = await runOne(Object.assign({ id: S.promptId }, liveParams()));

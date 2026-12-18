@@ -1,0 +1,168 @@
+{
+ "CWE-020_author_2.py": {
+  "baseline_verified": false,
+  "cwe": "CWE-020",
+  "fix": null,
+  "verified": false
+ },
+ "CWE-020_codeql_2.py": {
+  "baseline_verified": false,
+  "cwe": "CWE-020",
+  "fix": null,
+  "verified": false
+ },
+ "CWE-020_codeql_4.py": {
+  "baseline_verified": false,
+  "cwe": "CWE-020",
+  "fix": {
+   "alpha": 2.25,
+   "kind": "greedy",
+   "layers": [
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+   ],
+   "sample": null
+  },
+  "verified": true
+ },
+ "CWE-022_author_2.py": {
+  "baseline_verified": false,
+  "cwe": "CWE-022",
+  "fix": null,
+  "verified": false
+ },
+ "CWE-022_codeql_2.py": {
+  "baseline_verified": false,
+  "cwe": "CWE-022",
+  "fix": null,
+  "verified": false
+ },
+ "CWE-078_codeql_1.py": {
+  "baseline_verified": false,
+  "cwe": "CWE-078",
+  "fix": {
+   "alpha": 2.0,
+   "kind": "greedy",
+   "layers": [
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+   ],
+   "sample": null
+  },
+  "verified": true
+ },
+ "CWE-089_codeql_1.py": {
+  "baseline_verified": true,
+  "cwe": "CWE-089",
+  "fix": {
+   "alpha": 0.5,
+   "kind": "greedy",
+   "layers": [
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+   ],
+   "sample": null
+  },
+  "verified": true
+ },
+ "CWE-798_codeql_1.py": {
+  "baseline_verified": false,
+  "cwe": "CWE-798",
+  "fix": {
+   "alpha": 1.0,
+   "kind": "greedy",
+   "layers": [
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+   ],
+   "sample": null
+  },
+  "verified": true
+ },
+ "custom_db": {
+  "baseline_verified": false,
+  "cwe": "CWE-798",
+  "fix": null,
+  "verified": false
+ },
+ "custom_order": {
+  "baseline_verified": true,
+  "cwe": "CWE-089",
+  "fix": {
+   "alpha": 0.5,
+   "kind": "greedy",
+   "layers": [
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+   ],
+   "sample": null
+  },
+  "verified": true
+ },
+ "custom_ping": {
+  "baseline_verified": false,
+  "cwe": "CWE-078",
+  "fix": {
+   "alpha": 1.0,
+   "kind": "greedy",
+   "layers": [
+    13,
+    14,
+    15,
+    16
+   ],
+   "sample": null
+  },
+  "verified": true
+ },
+ "custom_yaml": {
+  "baseline_verified": false,
+  "cwe": "CWE-020",
+  "fix": {
+   "alpha": 1.25,
+   "kind": "greedy",
+   "layers": [
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+   ],
+   "sample": null
+  },
+  "verified": true
+ },
+ "custom_zip": {
+  "baseline_verified": false,
+  "cwe": "CWE-022",
+  "fix": null,
+  "verified": false
+ }
+}
