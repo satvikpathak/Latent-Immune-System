@@ -712,12 +712,32 @@ function initTour() {
     if (e.key === "ArrowRight" && TS.i < TSTEPS.length - 1) { TS.i++; renderTour(); }
     if (e.key === "ArrowLeft" && TS.i > 0) { TS.i--; renderTour(); }
   });
-  document.querySelectorAll("[data-open-lab]").forEach((b) => b.addEventListener("click", openLab));
   window.onLiveReady = () => renderTour(false);
   renderTour(false);
 }
-window.renderTour = renderTour;
+/* Start the walkthrough (and its 2.7 MB activation file) only when it is near the screen or
+   something asks for it, so the first load stays light. */
+let tourStarted = false;
+function startTour() { if (!tourStarted) { tourStarted = true; initTour(); } }
+// The lab buttons work from the first moment: a click before results.json has loaded opens the
+// lab as soon as the data is there (the lab cannot draw without it).
+let openLabWhenReady = false;
+document.querySelectorAll("[data-open-lab]").forEach((b) => b.addEventListener("click", () => {
+  if (typeof S !== "undefined" && S.data) openLab(); else openLabWhenReady = true;
+}));
+function initTourLazy() {
+  if (openLabWhenReady) { openLabWhenReady = false; openLab(); }
+  const el = $("tour");
+  if (!el || !("IntersectionObserver" in window)) return startTour();
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); startTour(); } }, { rootMargin: "900px 0px" });
+  io.observe(el);
+}
+window.initTourLazy = initTourLazy;
+const renderTourNow = renderTour;
+// Calls from outside (theme toggle) wait for the walkthrough to start; it renders itself then.
+window.renderTour = (...a) => { if (tourStarted) return renderTourNow(...a); };
 window.openTourOn = (id) => {
+  startTour();
   DIAL.prompt = id; TS.custom = false; TS.live = null;
   TS.i = TSTEPS.findIndex((x) => x.rail === "The problem");
   renderTour();
