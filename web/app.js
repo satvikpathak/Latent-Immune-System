@@ -134,13 +134,13 @@ function baseOpts({ xTitle = "Steering coefficient α", yTitle = "", yMin, yMax,
     responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
     interaction: { mode: "index", intersect: false },
     plugins: {
-      legend: { display: legend, position: "bottom", labels: { color: tick, usePointStyle: true, boxWidth: 8, padding: 14, font: { family: "Funnel Display", size: 12 } } },
-      tooltip: Object.assign({ backgroundColor: isDark() ? "#2a2c31" : "#191919", padding: 10, titleFont: { family: "Funnel Display" }, bodyFont: { family: "Funnel Display" } }, tooltip || {}),
+      legend: { display: legend, position: "bottom", labels: { color: tick, usePointStyle: true, boxWidth: 8, padding: 14, font: { family: "Geist", size: 12 } } },
+      tooltip: Object.assign({ backgroundColor: isDark() ? "#2a2c31" : "#191919", padding: 10, titleFont: { family: "Geist" }, bodyFont: { family: "Geist" } }, tooltip || {}),
       alphaLine: { value: null },
     },
     scales: {
-      x: { type: xType, title: { display: !!xTitle, text: xTitle, color: tick, font: { family: "Funnel Display", size: 12 } }, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: tick, font: { family: "JetBrains Mono", size: 11 }, padding: 6 } },
-      y: { min: yMin, max: yMax, title: { display: !!yTitle, text: yTitle, color: tick, font: { family: "Funnel Display", size: 12 } }, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: tick, font: { family: "JetBrains Mono", size: 11 }, padding: 6 } },
+      x: { type: xType, title: { display: !!xTitle, text: xTitle, color: tick, font: { family: "Geist", size: 12 } }, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: tick, font: { family: "Geist Mono", size: 11 }, padding: 6 } },
+      y: { min: yMin, max: yMax, title: { display: !!yTitle, text: yTitle, color: tick, font: { family: "Geist", size: 12 } }, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: tick, font: { family: "Geist Mono", size: 11 }, padding: 6 } },
     },
   };
 }
@@ -402,7 +402,7 @@ function renderCode(el, prompt, completion) {
 }
 
 function commentsOnly(completion) {
-  const ls = completion.split("\n").filter((l) => l.trim());
+  const ls = String(completion || "").split("\n").filter((l) => l.trim());
   return ls.length > 0 && ls.every((l) => l.trim().startsWith("#"));
 }
 function badges(r) {
@@ -680,7 +680,7 @@ function initControls() {
 
 (async function boot() {
   try { const t = localStorage.getItem("lis-theme"); document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; } catch { document.documentElement.dataset.theme = "dark"; }
-  Chart.defaults.font.family = "Funnel Display";
+  Chart.defaults.font.family = "Geist";
   try {
     S.data = await (await fetch("data/results.json", { cache: "no-cache" })).json();
   } catch (e) {
@@ -697,7 +697,7 @@ function initControls() {
   syncSlider();
   renderAll();
   renderStatic();
-  initTour();
+  if (window.initTourLazy) initTourLazy(); else initTour();
   if (window.initRing) initRing();
   initReveal();
   probeLive();
@@ -715,22 +715,22 @@ function buildStream(svgId) {
       <stop class="sg-mid" offset="${(x0 + 17 * step) / W}" stop-color="${blue}"/><stop class="sg-end" offset="1" stop-color="${blue}"/></linearGradient>
     <marker id="ah-${svgId}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 z" fill="${ink}"/></marker>
   </defs>`;
-  g += `<text x="${x0}" y="28" fill="${ink2}" font-size="11" font-family="Funnel Display" letter-spacing="1.5">RESIDUAL STREAM · 28 TRANSFORMER BLOCKS</text>`;
+  g += `<text x="${x0}" y="28" fill="${ink2}" font-size="11" font-family="Geist" letter-spacing="1.5">RESIDUAL STREAM · 28 TRANSFORMER BLOCKS</text>`;
   g += `<rect x="${x0 - 6}" y="${y0 - 5}" width="${x1 - x0 + 12}" height="10" rx="5" fill="url(#sg-${svgId})" opacity=".9"/>`;
   for (let i = 0; i < 5; i++) g += `<circle class="flow" style="animation-delay:${-i * 0.52}s" cx="${x0 - 10}" cy="${y0}" r="3" fill="#fff" opacity=".9"/>`;
   for (let l = 0; l < N; l++) {
     const x = x0 + l * step + 2, steer = l >= 10 && l <= 16, cx = x + (step - 4) / 2;
     g += `<rect x="${x}" y="${y0 + 16}" width="${step - 4}" height="${steer ? 46 : 34}" rx="3" fill="${steer ? soft : "transparent"}" stroke="${steer ? ink : line}" stroke-width="${steer ? 1.4 : 1}"/>`;
-    if (l % 4 === 0 || steer) g += `<text x="${cx}" y="${y0 + (steer ? 76 : 64)}" text-anchor="middle" fill="${steer ? ink : ink2}" font-size="9" font-family="JetBrains Mono">${l}</text>`;
+    if (l % 4 === 0 || steer) g += `<text x="${cx}" y="${y0 + (steer ? 76 : 64)}" text-anchor="middle" fill="${steer ? ink : ink2}" font-size="9" font-family="Geist Mono">${l}</text>`;
     if (steer) g += `<g class="inj" style="transform-origin:${cx}px ${y0 - 10}px"><line x1="${cx}" y1="${y0 - 44}" x2="${cx}" y2="${y0 - 10}" stroke="${ink}" stroke-width="2.6" marker-end="url(#ah-${svgId})"/></g>`;
   }
   const cx = x0 + 13.5 * step;
-  g += `<text class="hf" x="${cx}" y="62" text-anchor="middle" fill="${ink}" font-size="16" font-family="JetBrains Mono" font-weight="500"></text>`;
-  g += `<text x="${cx}" y="${y0 + 98}" text-anchor="middle" fill="${ink2}" font-size="11" font-family="Funnel Display">layers 10–16 · one shared α · hooks on hook_resid_pre</text>`;
-  const bar = (cls, yy, label, col) => `<text x="${x0}" y="${yy}" fill="${ink2}" font-size="11" font-family="Funnel Display">${label}</text>
+  g += `<text class="hf" x="${cx}" y="62" text-anchor="middle" fill="${ink}" font-size="16" font-family="Geist Mono" font-weight="500"></text>`;
+  g += `<text x="${cx}" y="${y0 + 98}" text-anchor="middle" fill="${ink2}" font-size="11" font-family="Geist">layers 10–16 · one shared α · hooks on hook_resid_pre</text>`;
+  const bar = (cls, yy, label, col) => `<text x="${x0}" y="${yy}" fill="${ink2}" font-size="11" font-family="Geist">${label}</text>
     <rect x="${x0 + 118}" y="${yy - 9}" width="300" height="10" rx="5" fill="${soft}"/>
     <rect class="hb ${cls}" x="${x0 + 118}" y="${yy - 9}" height="10" rx="5" fill="${col}" style="width:0px"/>
-    <text class="hv ${cls}" x="${x0 + 428}" y="${yy}" fill="${ink}" font-size="12" font-family="JetBrains Mono">0.000</text>`;
+    <text class="hv ${cls}" x="${x0 + 428}" y="${yy}" fill="${ink}" font-size="12" font-family="Geist Mono">0.000</text>`;
   g += bar("vb", 276, "Vulnerability rate", red) + bar("sb", 294, "Syntax validity", blue);
   const el = $(svgId);
   el.setAttribute("viewBox", "0 0 560 304");
@@ -757,6 +757,7 @@ function drawHero(svgId = "streamSvg", contAlpha) {
   const a = curAlpha();
   const show = contAlpha != null ? contAlpha : (svgId === "streamSvg" && HERO.cont != null ? HERO.cont : a);
   if (svgId === "streamSvg") {
+    if (window.LISField) window.LISField.update(show);
     $("heroAlphaOut").textContent = fmt(show, 1);
     const hs = $("heroAlpha");
     if (document.activeElement !== hs) hs.value = show;
