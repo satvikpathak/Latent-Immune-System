@@ -27,6 +27,7 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
+<div class="spider-layer" data-spider-cursor aria-hidden="true"></div>
 <header class="top">
   <div class="top-inner">
     <a class="brand" href="#top" aria-label="Latent Immune System, back to the top"><span class="brand-mark" aria-hidden="true"><i></i></span><span class="brand-name">Latent Immune System</span></a>
@@ -43,47 +44,52 @@
 </header>
 
 <section class="hero" id="top" aria-labelledby="heroTitle">
-  <div class="spider-layer" data-spider-cursor aria-hidden="true"></div>
-  <div class="hero-grid">
-    <div class="hero-mast">
-      <p class="eyebrow"><span class="eb-n">LIS</span> Research note · representation engineering</p>
-      <h1 class="mast-title" id="heroTitle"><span>Latent</span> <span>Immune</span> <span><em>System</em></span></h1>
-      <dl class="mast-meta">
-        <div><dt>Model</dt><dd>Qwen2.5-Coder-1.5B</dd></div>
-        <div><dt>Method</dt><dd>Multi-layer PCA steering, layers 10–16</dd></div>
-        <div><dt>Training</dt><dd>None. No weights change.</dd></div>
-      </dl>
-      <a class="badge-pill" href="#inspector"><span class="bp-new">LIVE</span> Qwen2.5-Coder-1.5B running now ↗</a>
+ <div class="hero-pin">
+  <canvas id="heroField" aria-hidden="true"></canvas>
+  <svg class="hero-lead" aria-hidden="true"><path id="heroLead" fill="none" stroke="currentColor" stroke-width="1"/><circle id="heroLeadDot" r="4" fill="none" stroke="currentColor" stroke-width="1"/></svg>
+  <div class="hero-callout" id="heroCallout" aria-hidden="true"></div>
+  <div class="hero-xy" id="heroXY" aria-hidden="true">layer 13 · v × next principal axis</div>
+  <div class="hero-in">
+    <p class="hero-labels">
+      <span>Research note</span>
+      <span>Representation engineering</span>
+      <span>Qwen2.5-Coder-1.5B · layers 10–16</span>
+      <span>No training · no weights changed</span>
+      <a class="badge-pill" id="liveBadge" href="#inspector" data-state="rec"><span class="lb lb-rec"><i class="lb-dot" aria-hidden="true"></i>Recorded results</span><span class="lb lb-live" aria-hidden="true"><span class="bp-new">LIVE</span>Qwen2.5-Coder-1.5B running now ↗</span></a>
+    </p>
+    <div class="hero-space" aria-hidden="true"></div>
+    <div class="hero-head">
+      <h1 class="mast-title" id="heroTitle"><span>Latent Immune</span> <span class="l2"><em>System</em></span></h1>
+      <p class="thesis">A security dial <em>inside</em> the model. <span class="hero-lede">Code models write insecure code because it is the likely continuation. This project finds the direction in the residual stream that means <i>“this code is insecure”</i> and subtracts it while the model writes. No fine-tuning, no prompt tricks, no weight changes. One number, α, turns the dial.</span></p>
     </div>
-
-    <figure class="hero-fig" aria-labelledby="heroFigCap">
-      <div class="field-frame">
-        <canvas id="heroField" aria-hidden="true"></canvas>
-        <div class="field-axis" aria-hidden="true">
-          <span class="fa-safe">← safer</span><span class="fa-v"><i></i>v · “this code is insecure” →</span>
-        </div>
-        <div class="field-legend" aria-hidden="true">
-          <span><i class="lg lg-u"></i>unsafe</span><span><i class="lg lg-s"></i>safe</span><span><i class="lg lg-m"></i>held-out unsafe − α·v</span>
-        </div>
-      </div>
-      <div class="hero-dial">
+    <div class="hero-space hero-space-d" aria-hidden="true"></div>
+    <div class="hero-bar">
+      <figure class="hero-fig" aria-labelledby="heroFigCap">
+        <div class="field-readout" id="fieldReadout" aria-live="polite"></div>
+        <figcaption id="heroFigCap"><b>Fig. 1</b> The model’s own activations at layer 13 (32 programs) on the insecurity axis <i>v</i> and the next principal axis, each drawn as a cloud of particles. The eight bright clusters are the held-out tasks: one glows while the model’s recorded answer for it at that α is flagged unsafe. Moving them by −α·v is a direct addition, so read the motion as a schematic.</figcaption>
+      </figure>
+      <div class="lis-dial">
         <label for="heroAlpha">α</label>
-        <input id="heroAlpha" type="range" min="0" max="5" step="0.01" value="3" aria-label="Steering coefficient alpha">
+        <div class="ld-track">
+          <input id="heroAlpha" type="range" min="0" max="5" step="0.01" value="3" aria-label="Steering coefficient alpha" aria-describedby="heroDialCap">
+          <div class="ld-ticks" aria-hidden="true"><span style="--a:0">0</span><span style="--a:1.5">1.5</span><span style="--a:3">3.0</span><span style="--a:4.5">4.5</span></div>
+        </div>
         <output id="heroAlphaOut" for="heroAlpha">3.0</output>
+        <p class="ld-cap" id="heroDialCap">Drag the dial · ticks are the report’s four strengths</p>
       </div>
-      <div class="field-readout mono" id="fieldReadout"></div>
-      <figcaption id="heroFigCap"><b>Fig. 1</b> The model’s own activations at layer 13, on the insecurity axis <i>v</i> and the next principal axis. Drag α: hollow markers add −α·v to the held-out unsafe programs. Direct additions only, so read it as a schematic.</figcaption>
-    </figure>
-
-    <div class="hero-thesis">
-      <h2 class="thesis">A security dial <em>inside</em> the model.</h2>
-      <p class="hero-lede">Code models write insecure code because it is the likely continuation. This project finds the direction in the residual stream that means <i>“this code is insecure”</i> and subtracts it while the model writes. No fine-tuning, no prompt tricks, no weight changes. One number, α, turns the dial.</p>
       <div class="hero-ctas">
-        <a class="pill-btn primary" href="#how">Start the walkthrough <span aria-hidden="true">↘</span></a>
         <button class="pill-btn ghost" type="button" data-open-lab>Open the full lab</button>
+        <a class="round-btn" href="#how">Start the walkthrough <span aria-hidden="true">↘</span></a>
       </div>
     </div>
+  </div>
+ </div>
+</section>
 
+<main id="main">
+<section class="hero-after" aria-labelledby="heroAfterH">
+  <div class="hero-after-in">
+    <div class="ha-label"><span class="ch-t" id="heroAfterH">Key results</span></div>
     <div class="hero-stats" id="heroStats" aria-label="Key results">
       <div class="cube-card" tabindex="0"><div class="w"><div class="f"><div class="hs"><b>0.750 → 0.125</b><span>unsafe-code rate, α 0 → 3.0</span></div></div><div class="b"><div>In the report's run, the AI wrote unsafe code for 6 of 8 test tasks with no steering, and 1 of 8 at α 3.0.</div></div></div></div>
       <div class="cube-card" tabindex="0"><div class="w"><div class="f"><div class="hs"><b>0</b><span>weights changed · no training</span></div></div><div class="b"><div>The AI is never retrained. A hook edits its internal numbers while it writes; remove the hook and it is exactly the original model.</div></div></div></div>
@@ -91,8 +97,6 @@
     </div>
   </div>
 </section>
-
-<main id="main">
 <section class="chapter" id="problem" aria-labelledby="problemH">
   <div class="ch-grid">
     <div class="ch-label"><span class="ch-n">01</span><span class="ch-t">The problem</span></div>

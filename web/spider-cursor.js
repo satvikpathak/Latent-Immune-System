@@ -28,6 +28,13 @@
    and in hidden tabs, lighter settings on small or low-end devices, one static
    frame for prefers-reduced-motion, cancelled animation frame on destroy.
 
+   On this site the spiders are the landing's "immune cells": the layer is fixed over the whole
+   viewport, and where the latent field (hero-field.js, window.SpiderSource) is on screen their legs
+   reach for its real particles instead of the random dots. When nobody is steering them they crawl
+   to the held-out clusters that are glowing (flagged unsafe at the current alpha) and lose interest
+   as the dial heals them. Below the field they keep the original dot field and follow the pointer
+   anywhere. They sleep after a long idle with no field on screen and wake on any input or scroll.
+
    Usage: <div data-spider-cursor></div> (auto-mounted), or
    window.SpiderCursor.mount(element) which returns { destroy }. */
 "use strict";
@@ -53,6 +60,13 @@
     const SEGMENTS = opts.segments || (lowEnd ? 40 : 60);
     const LEGS = 9;
     const IDLE_MS = 4000;
+    const SLEEP_MS = 15000; // idle this long with no field on screen: stop the loop until input
+    /** Optional field: { field(): {pts, n, top, bottom} | null, lures(): {x, y, w}[] } in host pixels. */
+    const source = () => opts.source || window.SpiderSource || null;
+    const fieldNow = () => { const s = source(); return s && s.field ? s.field() : null; };
+    let field = null, lures = [];
+    /** Last pointer position in host pixels (null before any input). */
+    let lp = null;
 
     const canvas = document.createElement("canvas");
     canvas.setAttribute("aria-hidden", "true");
@@ -102,6 +116,7 @@
       // wobble cannot cancel the separation.
       const walk = { x: rnd(0.025, 0.025), y: rnd(0.025, 0.025) };
       const rScale = rnd(100, 150);
+      const flen = new Float32Array(1024);
       return {
         follow(nx, ny) { tx = nx; ty = ny; },
         pos() { return { x, y }; },
@@ -113,6 +128,7 @@
         dots(path) {
           for (const pt of pts) {
             const r = pt.r;
+            if (!r) continue;
             // Sub-pixel dots look the same as squares and are much cheaper to fill.
             if (r < 0.75) path.rect(pt.x - r, pt.y - r, r * 2, r * 2);
             else { path.moveTo(pt.x + r, pt.y); path.arc(pt.x, pt.y, r, 0, PI * 2); }
@@ -134,10 +150,27 @@
         reach(legs) {
           const r = w / rScale;
           let i = 0;
+          // field particles first: inside the field the legs hold the model's own points
+          if (field) {
+            const P = field.pts, n = min(field.n, flen.length);
+            for (let j = 0; j < n; j++) {
+              const px = P[j * 2], py = P[j * 2 + 1];
+              const len = hypot(px - x, py - y);
+              const increasing = len < w / 10 && i++ < 8;
+              flen[j] = max(0, min(flen[j] + (increasing ? 0.1 : -0.1), 1));
+              if (!legs || !flen[j]) continue;
+              const k = flen[j] * flen[j];
+              for (const f of feet) {
+                const x1 = x + f.x * r, y1 = y + f.y * r;
+                line(legs, lerp(x1, px, k), lerp(y1, py, k), x1, y1);
+              }
+            }
+          } else flen.fill(0);
           for (const pt of pts) {
+            const inField = field && pt.y > field.top && pt.y < field.bottom;
             const len = hypot(pt.x - x, pt.y - y);
-            let pr = min(2, w / len / 5);
-            const increasing = len < w / 10 && i++ < 8;
+            let pr = inField ? 0 : min(2, w / len / 5);
+            const increasing = !inField && len < w / 10 && i++ < 8;
             if (increasing) pr *= 1.5;
             pt.r = pr;
             pt.len = max(0, min(pt.len + (increasing ? 0.1 : -0.1), 1));
@@ -188,16 +221,31 @@
 
     function frame(t, draw = true) {
       if (!spiders.length && !resize()) return;
+      const src = source();
+      field = fieldNow();
+      lures = src && src.lures ? src.lures() : [];
       if (pending) {
         // Map to the host here, once per frame, rather than reading layout on
-        // every pointer event. Clamp so the spiders stay inside the hero.
+        // every pointer event. The host is the whole viewport, so nothing is clipped.
         const b = host.getBoundingClientRect();
-        const px = max(0, min(w, pending.x - b.left)), py = max(0, min(h, pending.y - b.top));
-        spiders.forEach((s) => s.follow(px, py));
+        lp = { x: max(0, min(w, pending.x - b.left)), y: max(0, min(h, pending.y - b.top)) };
         pending = null;
       }
-      // Idle: no pointer for a while, so pick a fresh spot to wander to.
-      if (performance.now() - lastInput > IDLE_MS && random() < 0.006) {
+      const idle = performance.now() - lastInput > IDLE_MS;
+      if (!idle && lp) {
+        // Following the pointer, but drawn toward a glowing cluster close to it.
+        let tx = lp.x, ty = lp.y, best = (w * 0.15) ** 2;
+        for (const l of lures) {
+          const d = (l.x - lp.x) ** 2 + (l.y - lp.y) ** 2;
+          if (d < best) { best = d; tx = lp.x + (l.x - lp.x) * 0.35 * l.w; ty = lp.y + (l.y - lp.y) * 0.35 * l.w; }
+        }
+        spiders.forEach((s) => s.follow(tx, ty));
+      } else if (idle && lures.length) {
+        // Nobody steering: each spider hunts a glowing (flagged) cluster.
+        const L = lures.slice().sort((a, b) => b.w - a.w);
+        spiders.forEach((s, k) => { const l = L[k % L.length]; s.follow(l.x, l.y); });
+      } else if (idle && random() < 0.006) {
+        // Nothing to hunt, or the dial has healed the field: wander.
         spiders.forEach((s) => s.follow(rnd(w), rnd(h)));
       }
       const legs = draw ? new Path2D() : null;
@@ -257,6 +305,7 @@
     }
     function schedule() {
       if (destroyed || reduce || raf || !visible || document.hidden) return;
+      if (performance.now() - max(lastInput, startedAt) > SLEEP_MS && !fieldNow()) { stop(); return; }
       raf = requestAnimationFrame(loop);
     }
     function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; lastT = 0; slowSum = 0; slowN = 0; }
@@ -270,6 +319,7 @@
     function toLocal(cx, cy) {
       lastInput = performance.now();
       pending = { x: cx, y: cy };
+      schedule();
     }
     const onPointer = (e) => toLocal(e.clientX, e.clientY);
     const onTouch = (e) => { const t = e.touches[0]; if (t) toLocal(t.clientX, t.clientY); };
@@ -291,6 +341,8 @@
       listen(dprQuery, onDpr);
     }
 
+    const onScroll = () => schedule(); // wake when the field scrolls back into view
+    window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("pointermove", onPointer, { passive: true });
     window.addEventListener("pointerdown", onPointer, { passive: true });
     window.addEventListener("touchstart", onTouch, { passive: true });
@@ -328,6 +380,7 @@
         const at = instances.indexOf(api);
         if (at >= 0) instances.splice(at, 1);
         if (host.__spider === api) delete host.__spider;
+        window.removeEventListener("scroll", onScroll);
         window.removeEventListener("pointermove", onPointer);
         window.removeEventListener("pointerdown", onPointer);
         window.removeEventListener("touchstart", onTouch);
