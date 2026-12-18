@@ -74,24 +74,38 @@
     /**
      * @typedef {{x:number, y:number, len:number, r:number}} Pt
      * @typedef {{follow(x:number, y:number):void, rescale(sx:number, sy:number):void,
-     *   tick(t:number, legs:Path2D|null):void, dots(path:Path2D):void}} Spider
+     *   move(t:number):void, reach(legs:Path2D|null):void, dots(path:Path2D):void,
+     *   pos():{x:number, y:number}, nudge(dx:number, dy:number):void}} Spider
      */
     /** @type {Spider[]} */
     let spiders = [];
     const feet = many(LEGS, (i) => ({ x: cos((i / LEGS) * PI * 2), y: sin((i / LEGS) * PI * 2) }));
 
+    // Keeping the two spiders apart (all distances scale with the hero width):
+    // each follows the pointer plus its own offset on the opposite side of a
+    // slowly turning circle, and a soft push separates them if they get close.
+    const APART = 0.15;      // nominal distance between the spiders, x hero width
+    const MIN_APART = 0.1;   // the push starts below this distance, x hero width
+    const ORBIT = 0.25;      // turn rate of the offset circle, radians per second
+
     // As in the original, each spider owns its own dot field.
-    function spawn() {
+    /** @param {number} index */
+    function spawn(index) {
       /** @type {Pt[]} */
       const pts = many(POINTS, () => ({ x: rnd(w), y: rnd(h), len: 0, r: 0 }));
       const seed = rnd(100);
       let tx = rnd(w), ty = rnd(h);
       let x = rnd(w), y = rnd(h);
       const kx = rnd(0.5, 0.5), ky = rnd(0.5, 0.5);
-      const walk = { x: rnd(50, 50), y: rnd(50, 50) };
+      // Wobble around the target; 50-100 px at 1440 px in the original, now
+      // proportional so phones look the same, and a little smaller so the
+      // wobble cannot cancel the separation.
+      const walk = { x: rnd(0.025, 0.025), y: rnd(0.025, 0.025) };
       const rScale = rnd(100, 150);
       return {
         follow(nx, ny) { tx = nx; ty = ny; },
+        pos() { return { x, y }; },
+        nudge(dx, dy) { x = max(0, min(w, x + dx)); y = max(0, min(h, y + dy)); },
         rescale(sx, sy) {
           tx *= sx; ty *= sy; x *= sx; y *= sy;
           for (const p of pts) { p.x *= sx; p.y *= sy; }
@@ -104,16 +118,21 @@
             else { path.moveTo(pt.x + r, pt.y); path.arc(pt.x, pt.y, r, 0, PI * 2); }
           }
         },
-        /** Advances the spider and appends its legs to the current path. */
-        tick(t, legs) {
-          const r = w / rScale;
-          const fx = tx + cos(t * kx + seed) * walk.x;
-          const fy = ty + sin(t * ky + seed) * walk.y;
+        /** Moves the spider one frame toward its target. */
+        move(t) {
+          const a = t * ORBIT + index * PI;
+          const off = (APART / 2) * w;
+          const fx = tx + cos(a) * off + cos(t * kx + seed) * walk.x * w;
+          const fy = ty + sin(a) * off + sin(t * ky + seed) * walk.y * w;
           // Same easing as the original, but capped both ways so a far pointer
           // to the left or above cannot make the spider jump.
           const step = w / 100;
           x += max(-step, min(step, (fx - x) / 10));
           y += max(-step, min(step, (fy - y) / 10));
+        },
+        /** Updates the dot field and appends the legs to the current path. */
+        reach(legs) {
+          const r = w / rScale;
           let i = 0;
           for (const pt of pts) {
             const len = hypot(pt.x - x, pt.y - y);
@@ -182,7 +201,9 @@
         spiders.forEach((s) => s.follow(rnd(w), rnd(h)));
       }
       const legs = draw ? new Path2D() : null;
-      spiders.forEach((s) => s.tick(t / 1000, legs));
+      spiders.forEach((s) => s.move(t / 1000));
+      separate();
+      spiders.forEach((s) => s.reach(legs));
       if (!legs) return;
       const dots = new Path2D();
       spiders.forEach((s) => s.dots(dots));
@@ -192,6 +213,22 @@
       ctx.lineWidth = 1;
       ctx.stroke(legs);
       ctx.fill(dots);
+    }
+
+    // Soft push: if the spiders are closer than MIN_APART, move each a third of
+    // the overlap away from the other, so they ease apart over a few frames.
+    function separate() {
+      const [a, b] = spiders;
+      if (!a || !b) return;
+      const pa = a.pos(), pb = b.pos();
+      let dx = pb.x - pa.x, dy = pb.y - pa.y;
+      let d = hypot(dx, dy);
+      const minD = MIN_APART * w;
+      if (d >= minD) return;
+      if (d < 1e-3) { dx = 1; dy = 0; d = 1; } // exactly on top: push sideways
+      const push = ((minD - d) / 3) / d;
+      a.nudge(-dx * push, -dy * push);
+      b.nudge(dx * push, dy * push);
     }
 
     function loop(t) {
@@ -280,6 +317,8 @@
 
     const api = {
       running: () => raf !== 0,
+      /** Spider centres in host pixels, plus the host width (for tests). */
+      positions: () => ({ w, spiders: spiders.map((sp) => sp.pos()) }),
       destroy() {
         destroyed = true;
         stop();
