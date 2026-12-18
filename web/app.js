@@ -775,7 +775,10 @@ function drawHero(svgId = "streamSvg", contAlpha) {
     const hs = $("heroAlpha");
     if (document.activeElement !== hs) hs.value = show;
   }
-  const ag = agg(records()).find((x) => x.alpha === a) || { vrate: 0, srate: 0 };
+  // the bars are the measured rates at the recorded alpha nearest to the one the figure shows
+  const recA = alphasOf(records());
+  const near = recA.length ? recA.reduce((b, x) => (Math.abs(x - show) < Math.abs(b - show) ? x : b), recA[0]) : a;
+  const ag = agg(records()).find((x) => x.alpha === near) || { vrate: 0, srate: 0 };
   const frac = Math.min(1, show / 5);
   el.querySelectorAll(".inj").forEach((n) => { n.style.transform = `scaleY(${show > 0 ? 0.35 + 0.65 * frac : 0})`; n.style.opacity = show > 0 ? 1 : 0; });
   const f = el.querySelector(".hf");

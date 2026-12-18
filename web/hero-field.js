@@ -9,8 +9,10 @@
    the nearest recorded alpha of the current data source, is flagged by the detector (records()).
 
    Scroll is the dial. While the stage is pinned (style.css: .hero is taller than its sticky .hero-pin),
-   the scroll position inside the run maps to alpha 0 -> 5 and drives the real #heroAlpha input, so the
-   readout, the lab state and the field agree; dragging the dial scrolls the page to the matching spot.
+   the scroll position inside the run maps to alpha 0 -> 5 and sets the hero's own value (dial, readout,
+   field; app.js HERO.cont). It never changes the lab's state, so passing the hero on the way to a
+   section changes nothing there. Dragging the dial sets the lab, as before, and scrolls the page to
+   the matching spot, so the dial and the scroll stay one value.
    The camera moves forward through the corridor as the run advances; after it, a short exit run flies
    past the last clusters and the field dissolves into the next section. Native scroll only: nothing
    prevents or rewrites wheel, touch or keyboard scrolling, and scrolling up reverses everything.
@@ -407,7 +409,7 @@ void main() {
     const a = Math.round(F.p * AMAX * 100) / 100;
     if (a === F.lastSync) return;
     F.lastSync = a;
-    if (typeof HERO !== "undefined" && typeof drawHero === "function") { HERO.cont = a; drawHero(); }
+    if (typeof HERO !== "undefined" && typeof drawHero === "function") { HERO.cont = a; drawHero(); inp.value = a.toFixed(2); }
     else if (Math.abs(+inp.value - a) > 0.004) send(a);
   }
   if (inp) inp.addEventListener("input", () => {
@@ -416,6 +418,11 @@ void main() {
     const v = +inp.value;
     F.lastSync = Math.round(v * 100) / 100;
     window.scrollTo({ top: F.top + (v / AMAX) * F.run, behavior: "instant" });
+  });
+
+  if (inp) inp.addEventListener("change", () => {
+    if (sending || !F.pinned || typeof HERO === "undefined") return;
+    setTimeout(() => { const v = Math.round(clamp(+inp.value, 0, AMAX) * 100) / 100; F.lastSync = v; HERO.cont = v; drawHero(); }, 0);
   });
 
   /* Past the landing (the pin has released, or without a pin the hero is half gone) the spiders park. */
@@ -460,6 +467,8 @@ void main() {
     setVar("--hero-p", F.ps.toFixed(3));
     setVar("--hero-e", F.es.toFixed(3));
     setVar("--hero-d", smooth(0, 0.34, F.ps).toFixed(3));
+    const gone = F.es > 0.5;
+    if (gone !== F.gone) { F.gone = gone; hero.classList.toggle("hero-exited", gone); }
     if (F.gl) drawGL(); else if (!F.lost) draw2D();
     drawCallout();
   }

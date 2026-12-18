@@ -103,7 +103,7 @@
       return { x: i ? w - edge : edge, y: h * (i ? 0.7 : 0.34) };
     };
     let twitchAt = 0;
-    let moved = 1, settled = 0, nap = 0;
+    let moved = 1, settled = 0, nap = 0, lastFrameT = 0;
 
     // As in the original, each spider owns its own dot field.
     /** @param {number} index */
@@ -137,7 +137,7 @@
           }
         },
         /** Moves the spider one frame toward its target. */
-        move(t) {
+        move(t, k = 1) {
           const a = t * ORBIT + index * PI;
           const off = (APART / 2) * w * (1 - park);
           const wob = 1 - park;
@@ -145,9 +145,10 @@
           const fy = ty + sin(a) * off + sin(t * ky + seed) * walk.y * w * wob;
           // Same easing as the original, but capped both ways so a far pointer
           // to the left or above cannot make the spider jump.
-          const step = w / 100;
-          x += max(-step, min(step, (fx - x) / 10));
-          y += max(-step, min(step, (fy - y) / 10));
+          // k: frames' worth of time since the last frame (1 at 60 fps), so slow devices keep the pace
+          const step = (w / 100) * k;
+          x += max(-step, min(step, ((fx - x) / 10) * k));
+          y += max(-step, min(step, ((fy - y) / 10) * k));
         },
         /** Updates the dot field and appends the legs to the current path. */
         reach(legs) {
@@ -230,7 +231,9 @@
       }
       const legs = draw ? new Path2D() : null;
       const before = spiders.map((s) => s.pos());
-      spiders.forEach((s) => s.move(t / 1000));
+      const k = lastFrameT ? max(1, min(4, (t - lastFrameT) / 16.7)) : 1;
+      lastFrameT = t;
+      spiders.forEach((s) => s.move(t / 1000, k));
       moved = spiders.reduce((m, s, i) => { const p = s.pos(); return m + Math.abs(p.x - before[i].x) + Math.abs(p.y - before[i].y); }, 0);
       separate();
       spiders.forEach((s) => s.reach(legs));
@@ -311,7 +314,7 @@
     const onPointer = (e) => toLocal(e.clientX, e.clientY);
     const onTouch = (e) => { const t = e.touches[0]; if (t) toLocal(t.clientX, t.clientY); };
     const onVisibility = () => (document.hidden ? stop() : schedule());
-    const onResize = () => { if (resize() && reduce) staticFrame(); };
+    const onResize = () => { if (resize()) { if (reduce) staticFrame(); else wake(); } };
     const onMotionPref = () => {
       reduce = motionQuery.matches;
       if (reduce) { stop(); staticFrame(); } else schedule();
@@ -352,7 +355,7 @@
       readInk();
       const p = parkedNow();
       if (p !== wasParked) { wasParked = p; twitchAt = 0; if (!p) spiders.forEach((s) => s.follow(w * 0.5, h * 0.45)); if (!reduce) wake(); }
-      if (reduce) staticFrame();
+      if (reduce) staticFrame(); else wake();
     });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
 
