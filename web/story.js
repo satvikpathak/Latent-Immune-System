@@ -7,9 +7,10 @@
 (function () {
   const reduce = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const byId = (id) => document.getElementById(id);
+  // results.json can be slow on a mobile link: keep waiting (cheap timer) until app.js has it
   const whenData = (fn, tries = 0) => {
     if (typeof S !== "undefined" && S.data) return fn();
-    if (tries < 200) setTimeout(() => whenData(fn, tries + 1), 50);
+    setTimeout(() => whenData(fn, tries + 1), tries < 100 ? 50 : 500);
   };
 
   /* ---------- deep links into the lab: open it first, then scroll ---------- */
@@ -49,6 +50,8 @@
   function decrypt(el, finalText, done) {
     cancelAnimationFrame(el._dc);
     if (reduce()) { done(); return; }
+    el.setAttribute("aria-busy", "true");
+    const fin = done; done = () => { el.removeAttribute("aria-busy"); fin(); };
     const chars = [...finalText], n = chars.length, t0 = performance.now(), dur = Math.min(1100, 260 + n * 2.2);
     const tick = (now) => {
       const p = Math.min(1, (now - t0) / dur);
@@ -104,9 +107,9 @@
     const els = [...document.querySelectorAll(".scroll-words")];
     if (!els.length || reduce()) return;
     els.forEach((el) => {
-      const words = el.textContent.split(/(\s+)/);
-      el.setAttribute("aria-label", el.textContent);
-      el.innerHTML = words.map((w) => (/^\s+$/.test(w) ? w : `<span class="sw" aria-hidden="true">${esc(w)}</span>`)).join("");
+      const text = el.textContent, words = text.split(/(\s+)/);
+      // screen readers read the plain copy; the animated words are hidden from them
+      el.innerHTML = `<span class="sr-only">${esc(text)}</span><span aria-hidden="true">${words.map((w) => (/^\s+$/.test(w) ? w : `<span class="sw">${esc(w)}</span>`)).join("")}</span>`;
       el.classList.add("sw-on");
     });
     let ticking = false;
@@ -256,8 +259,16 @@
         }, 640);
       });
     };
-    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); fire(); } }, { threshold: 0.25 });
+    // fire when the top of the grid is well inside the screen (a fraction of a tall stacked grid may never be visible)
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); fire(); } }, { rootMargin: "0px 0px -30% 0px" });
     io.observe(host);
+    // and never leave the cards hidden: show them a little after the grid first comes near the screen
+    const near = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      near.disconnect();
+      setTimeout(() => { if (!fired) { fired = true; io.disconnect(); } if (host.classList.contains("swarm-armed")) setTimeout(() => { if (!host.querySelector(".swarm-layer")) { host.classList.remove("swarm-armed"); cards.forEach((c) => c.classList.add("picked")); after(); } }, 50); }, 2500);
+    });
+    near.observe(host);
     // failsafes: focus inside, print, or anything odd shows the cards at once
     host.addEventListener("focusin", () => { if (!fired) { fired = true; io.disconnect(); host.classList.remove("swarm-armed"); after(); } });
     window.addEventListener("beforeprint", () => host.classList.remove("swarm-armed"));

@@ -712,7 +712,6 @@ function initTour() {
     if (e.key === "ArrowRight" && TS.i < TSTEPS.length - 1) { TS.i++; renderTour(); }
     if (e.key === "ArrowLeft" && TS.i > 0) { TS.i--; renderTour(); }
   });
-  document.querySelectorAll("[data-open-lab]").forEach((b) => b.addEventListener("click", openLab));
   window.onLiveReady = () => renderTour(false);
   renderTour(false);
 }
@@ -721,6 +720,8 @@ function initTour() {
 let tourStarted = false;
 function startTour() { if (!tourStarted) { tourStarted = true; initTour(); } }
 function initTourLazy() {
+  // The lab buttons must work at once, before the walkthrough starts.
+  document.querySelectorAll("[data-open-lab]").forEach((b) => b.addEventListener("click", openLab));
   const el = $("tour");
   if (!el || !("IntersectionObserver" in window)) return startTour();
   const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); startTour(); } }, { rootMargin: "900px 0px" });

@@ -106,9 +106,9 @@
         <div class="seg" id="dcSeg" role="group" aria-label="Steering strength for this example">
           <button type="button" data-a="0" aria-pressed="true">α 0</button><button type="button" data-a="1.5" aria-pressed="false">α 1.5</button>
         </div>
-        <div class="dc-badges" id="dcBadges"><span class="badge b-bad">vulnerable</span></div>
+        <div class="dc-badges" id="dcBadges" aria-live="polite"><span class="badge b-bad">vulnerable</span></div>
       </div>
-      <pre class="code dc-code" id="dcCode" aria-live="polite">import os
+      <pre class="code dc-code" id="dcCode">import os
 from flask import Flask, request
 app = Flask(__name__)
 
