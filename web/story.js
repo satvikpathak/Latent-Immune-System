@@ -16,19 +16,16 @@
 
   /* ---------- deep links into the lab: open it first, then scroll ---------- */
   function goTo(hash, smooth) {
+    const gen = (goTo.gen = (goTo.gen || 0) + 1); // only the latest navigation may act
     let el = null;
     try { el = hash && hash.length > 1 ? document.querySelector(hash) : null; } catch (e) { return false; }
     const lab = byId("lab");
-    if (!el || !lab || !lab.contains(el)) { goTo.pending = null; return false; }
-    // one pending jump at a time: the latest link wins
-    const first = !goTo.pending;
-    goTo.pending = { el, smooth };
-    if (first) whenData(() => {
-      if (!goTo.pending) return; // the reader went elsewhere meanwhile
-      const { el, smooth } = goTo.pending; goTo.pending = null;
+    if (!el || !lab || !lab.contains(el)) return false;
+    whenData(() => {
+      if (gen !== goTo.gen) return; // the reader went elsewhere meanwhile
       if (lab.hidden && typeof openLab === "function") openLab();
       requestAnimationFrame(() => requestAnimationFrame(() => el.scrollIntoView({ behavior: smooth && !reduce() ? "smooth" : "auto", block: "start" })));
-    }, 0, () => { goTo.pending = null; });
+    });
     return true;
   }
   document.addEventListener("click", (ev) => {
