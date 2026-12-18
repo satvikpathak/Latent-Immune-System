@@ -7,10 +7,10 @@
 (function () {
   const reduce = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const byId = (id) => document.getElementById(id);
-  // results.json can be slow on a mobile link: keep waiting (cheap timer) until app.js has it
+  // results.json can be slow on a mobile link: keep waiting (cheap timer) for up to two minutes
   const whenData = (fn, tries = 0) => {
     if (typeof S !== "undefined" && S.data) return fn();
-    setTimeout(() => whenData(fn, tries + 1), tries < 100 ? 50 : 500);
+    if (tries < 330) setTimeout(() => whenData(fn, tries + 1), tries < 100 ? 50 : 500);
   };
 
   /* ---------- deep links into the lab: open it first, then scroll ---------- */
@@ -19,7 +19,11 @@
     try { el = hash && hash.length > 1 ? document.querySelector(hash) : null; } catch (e) { return false; }
     const lab = byId("lab");
     if (!el || !lab || !lab.contains(el)) return false;
-    whenData(() => {
+    // one pending jump at a time: the latest link wins
+    const first = !goTo.pending;
+    goTo.pending = { el, smooth };
+    if (first) whenData(() => {
+      const { el, smooth } = goTo.pending; goTo.pending = null;
       if (lab.hidden && typeof openLab === "function") openLab();
       requestAnimationFrame(() => requestAnimationFrame(() => el.scrollIntoView({ behavior: smooth && !reduce() ? "smooth" : "auto", block: "start" })));
     });
