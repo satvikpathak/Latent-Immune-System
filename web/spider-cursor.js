@@ -44,7 +44,8 @@
 
   /** @param {HTMLElement} host  @param {{points?: number, segments?: number}} [opts] */
   function mount(host, opts = {}) {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let reduce = motionQuery.matches;
     const coarse = window.matchMedia("(pointer: coarse)").matches;
     const lowEnd = (navigator.hardwareConcurrency || 8) <= 4 || coarse || host.clientWidth < 640;
     const POINTS = opts.points || (lowEnd ? 180 : 333);
@@ -89,8 +90,11 @@
           const r = w / rScale;
           const fx = tx + cos(t * kx + seed) * walk.x;
           const fy = ty + sin(t * ky + seed) * walk.y;
-          x += min(w / 100, (fx - x) / 10);
-          y += min(w / 100, (fy - y) / 10);
+          // Same easing as the original, but capped both ways so a far pointer
+          // to the left or above cannot make the spider jump.
+          const step = w / 100;
+          x += max(-step, min(step, (fx - x) / 10));
+          y += max(-step, min(step, (fy - y) / 10));
           let i = 0;
           for (const pt of pts) {
             const len = hypot(pt.x - x, pt.y - y);
@@ -138,15 +142,19 @@
       w = nw; h = nh; dpr = nd;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
+      // The field is created on the first non-zero size (the host may start hidden).
+      if (!pts.length) {
+        pts = many(POINTS, () => ({ x: rnd(w), y: rnd(h), len: 0, r: 0 }));
+        spiders = many(2, spawn);
+      }
       return true;
     }
 
     resize();
-    pts = many(POINTS, () => ({ x: rnd(w), y: rnd(h), len: 0, r: 0 }));
-    spiders = many(2, spawn);
     readInk();
 
     function frame(t, draw = true) {
+      if (!pts.length) return;
       // Idle: no pointer for a while, so pick a fresh spot to wander to.
       if (performance.now() - lastInput > IDLE_MS && random() < 0.006) {
         spiders.forEach((s) => s.follow(rnd(w), rnd(h)));
@@ -172,6 +180,8 @@
 
     function loop(t) {
       raf = 0;
+      // Zoom or moving to another display can change the ratio without a resize.
+      if (min(dprCap, window.devicePixelRatio || 1) !== dpr) resize();
       frame(t);
       adapt(t);
       schedule();
@@ -211,16 +221,21 @@
     const onPointer = (e) => toLocal(e.clientX, e.clientY);
     const onTouch = (e) => { const t = e.touches[0]; if (t) toLocal(t.clientX, t.clientY); };
     const onVisibility = () => (document.hidden ? stop() : schedule());
+    const onResize = () => { if (resize() && reduce) staticFrame(); };
+    const onMotionPref = () => {
+      reduce = motionQuery.matches;
+      if (reduce) { stop(); staticFrame(); } else schedule();
+    };
 
     window.addEventListener("pointermove", onPointer, { passive: true });
     window.addEventListener("pointerdown", onPointer, { passive: true });
     window.addEventListener("touchstart", onTouch, { passive: true });
     window.addEventListener("touchmove", onTouch, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("resize", onResize);
+    if (motionQuery.addEventListener) motionQuery.addEventListener("change", onMotionPref);
 
-    const ro = "ResizeObserver" in window
-      ? new ResizeObserver(() => { if (resize() && reduce) staticFrame(); })
-      : null;
+    const ro = "ResizeObserver" in window ? new ResizeObserver(onResize) : null;
     if (ro) ro.observe(host);
     const io = "IntersectionObserver" in window
       ? new IntersectionObserver((es) => { visible = es[es.length - 1].isIntersecting; visible ? schedule() : stop(); })
@@ -232,11 +247,16 @@
 
     if (reduce) staticFrame(); else schedule();
 
-    return {
+    const api = {
       running: () => raf !== 0,
       destroy() {
         destroyed = true;
         stop();
+        window.removeEventListener("resize", onResize);
+        if (motionQuery.removeEventListener) motionQuery.removeEventListener("change", onMotionPref);
+        const at = instances.indexOf(api);
+        if (at >= 0) instances.splice(at, 1);
+        if (host.__spider === api) delete host.__spider;
         window.removeEventListener("pointermove", onPointer);
         window.removeEventListener("pointerdown", onPointer);
         window.removeEventListener("touchstart", onTouch);
@@ -248,6 +268,7 @@
         canvas.remove();
       },
     };
+    return api;
   }
 
   const instances = [];
