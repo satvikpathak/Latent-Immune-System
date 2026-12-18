@@ -199,6 +199,8 @@ body:not(.live) .live-only { display: none !important; }
 /* Hero */
 .hero { position: relative; overflow: hidden; padding: 72px 0 56px; }
 .hero-center { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; text-align: center; }
+/* spider-cursor.js layer: behind the hero content, ink follows the theme */
+.spider-layer { position: absolute; inset: 0; z-index: 0; pointer-events: none; color: var(--text); opacity: .5; }
 .badge-pill { display: inline-flex; align-items: center; gap: 10px; background: var(--accent); color: var(--accent-ink); text-decoration: none;
   font-size: 14px; padding: 6px 16px 6px 6px; border-radius: 999px; }
 .bp-new { background: var(--accent-ink); color: var(--accent); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; padding: 3px 9px; border-radius: 999px; }
