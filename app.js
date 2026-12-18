@@ -510,7 +510,18 @@ function setStatus(kind, text) {
   $("statusText").textContent = text;
 }
 
-async function probeLive() {
+/* The hero badge says LIVE only when the live server answers ready; until then, and on the static
+   site, it reads "Recorded results". Both states share one cell, so the switch never moves the layout. */
+function setLiveBadge(live) {
+  const b = $("liveBadge");
+  if (!b) return;
+  b.dataset.state = live ? "live" : "rec";
+  b.querySelector(".lb-live").setAttribute("aria-hidden", live ? "false" : "true");
+  b.querySelector(".lb-rec").setAttribute("aria-hidden", live ? "true" : "false");
+}
+
+/* One check, plus a single retry if the server does not answer (none on GitHub Pages). */
+async function probeLive(retry = true) {
   try {
     const h = await api("api/health");
     S.live = true;
@@ -518,12 +529,14 @@ async function probeLive() {
     $("scoreMode").textContent = " (on the live server)";
     S.workers = h.workers || 1;
     S.fixMethod = h.fix || null;  // the fix search this server runs (absent on servers before v2)
-    if (h.status === "ready") { S.liveReady = true; setStatus("live", "Live model ready"); if (window.onLiveReady) window.onLiveReady(); }
+    if (h.status === "ready") { S.liveReady = true; setLiveBadge(true); setStatus("live", "Live model ready"); if (window.onLiveReady) window.onLiveReady(); }
     else if (h.status === "error") setStatus("off", "Model failed to load");
     else { setStatus("wait", "Loading model…"); setTimeout(probeLive, 3000); }
   } catch {
     S.live = false;
+    setLiveBadge(false);
     setStatus("off", "Recorded results");
+    if (retry) setTimeout(() => { if (!S.live) probeLive(false); }, 4000);
     $("scoreMode").textContent = " (runs the real Python detector in your browser)";
   }
 }
