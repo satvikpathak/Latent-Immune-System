@@ -154,7 +154,7 @@
     readInk();
 
     function frame(t, draw = true) {
-      if (!pts.length) return;
+      if (!pts.length && !resize()) return;
       // Idle: no pointer for a while, so pick a fresh spot to wander to.
       if (performance.now() - lastInput > IDLE_MS && random() < 0.006) {
         spiders.forEach((s) => s.follow(rnd(w), rnd(h)));
@@ -226,6 +226,17 @@
       reduce = motionQuery.matches;
       if (reduce) { stop(); staticFrame(); } else schedule();
     };
+    // Old Safari only has addListener/removeListener on MediaQueryList.
+    const listen = (mq, fn) => (mq.addEventListener ? mq.addEventListener("change", fn) : mq.addListener(fn));
+    const unlisten = (mq, fn) => (mq.removeEventListener ? mq.removeEventListener("change", fn) : mq.removeListener(fn));
+    // Zoom or a move to another display changes the pixel ratio, sometimes with
+    // no resize event; a resolution query fires once when it changes.
+    let dprQuery = null;
+    const onDpr = () => { unlisten(dprQuery, onDpr); onResize(); watchDpr(); };
+    function watchDpr() {
+      dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      listen(dprQuery, onDpr);
+    }
 
     window.addEventListener("pointermove", onPointer, { passive: true });
     window.addEventListener("pointerdown", onPointer, { passive: true });
@@ -233,12 +244,16 @@
     window.addEventListener("touchmove", onTouch, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("resize", onResize);
-    if (motionQuery.addEventListener) motionQuery.addEventListener("change", onMotionPref);
+    listen(motionQuery, onMotionPref);
+    watchDpr();
 
     const ro = "ResizeObserver" in window ? new ResizeObserver(onResize) : null;
     if (ro) ro.observe(host);
     const io = "IntersectionObserver" in window
-      ? new IntersectionObserver((es) => { visible = es[es.length - 1].isIntersecting; visible ? schedule() : stop(); })
+      ? new IntersectionObserver((es) => {
+        visible = es[es.length - 1].isIntersecting;
+        if (visible) { onResize(); schedule(); } else stop();
+      })
       : null;
     if (io) io.observe(host);
     // Theme switches change the CSS colour; re-read it when <html> attributes change.
@@ -253,7 +268,8 @@
         destroyed = true;
         stop();
         window.removeEventListener("resize", onResize);
-        if (motionQuery.removeEventListener) motionQuery.removeEventListener("change", onMotionPref);
+        unlisten(motionQuery, onMotionPref);
+        unlisten(dprQuery, onDpr);
         const at = instances.indexOf(api);
         if (at >= 0) instances.splice(at, 1);
         if (host.__spider === api) delete host.__spider;
