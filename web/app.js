@@ -651,7 +651,8 @@ function initControls() {
     if (idx !== S.alphaIdx) { S.alphaIdx = idx; S.livePreview = null; syncSlider(); renderAll(); }
     else drawHero();
   });
-  $("heroAlpha").addEventListener("change", () => { HERO.cont = null; drawHero(); });
+  // while the landing is pinned the dial is the scroll position, so a release keeps its value
+  $("heroAlpha").addEventListener("change", () => { if (window.LISField && LISField.stats().pinned) return; HERO.cont = null; drawHero(); });
 
   const L = S.data.meta.layers;
   $("mapLayer").innerHTML = L.map((l) => `<option ${l === 13 ? "selected" : ""}>${l}</option>`).join("");

@@ -273,7 +273,7 @@
       // parked and still: sleep until the next twitch instead of redrawing an unchanged frame
       settled = parkedNow() && park > 0.99 && moved < 0.3 ? settled + 1 : 0;
       const wait = twitchAt - performance.now();
-      if (settled > 8 && wait > 50) { settled = 0; lastT = 0; nap = setTimeout(() => { nap = 0; schedule(); }, wait); return; }
+      if (settled > 8 && wait > 50) { settled = 0; lastT = 0; lastFrameT = 0; nap = setTimeout(() => { nap = 0; schedule(); }, wait); return; }
       schedule();
     }
     // Average the frame interval over 30 frames; after two slow windows in a
@@ -296,7 +296,7 @@
       if (destroyed || reduce || raf || nap || !visible || document.hidden) return;
       raf = requestAnimationFrame(loop);
     }
-    function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; lastT = 0; slowSum = 0; slowN = 0; }
+    function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; lastT = 0; lastFrameT = 0; slowSum = 0; slowN = 0; }
     function wake() { if (nap) { clearTimeout(nap); nap = 0; } schedule(); }
 
     function staticFrame() {

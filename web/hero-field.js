@@ -469,7 +469,7 @@ void main() {
     setVar("--hero-p", F.ps.toFixed(3));
     setVar("--hero-e", F.es.toFixed(3));
     setVar("--hero-d", smooth(0, 0.34, F.ps).toFixed(3));
-    const gone = F.es > 0.5;
+    const gone = F.es > 0.6;
     if (gone !== F.gone) { F.gone = gone; hero.classList.toggle("hero-exited", gone); }
     if (F.gl) drawGL(); else if (!F.lost) draw2D();
     drawCallout();
