@@ -1,11 +1,11 @@
 /* Spider cursor: two line-drawn "spiders" whose legs reach for the nearest
    points of a random dot field and follow the pointer.
 
-   Port of the 21st.dev "spider cursor" community component, which reproduces
-   the CodePen "spiders" pen by strangerintheq (codepen.io/strangerintheq/pen/QWmPzja).
+   Port of the 21st.dev "spider cursor" community component (21st.dev lists its
+   licence as unknown), which reproduces the CodePen pen by strangerintheq.
    Public CodePen pens are MIT licensed (blog.codepen.io/documentation/licensing):
 
-   Copyright (c) strangerintheq
+   Copyright (c) strangerintheq (https://codepen.io/strangerintheq/pen/QWmPzja)
    Permission is hereby granted, free of charge, to any person obtaining a copy of
    this software and associated documentation files (the "Software"), to deal in
    the Software without restriction, including without limitation the rights to
@@ -49,14 +49,14 @@
     const coarse = window.matchMedia("(pointer: coarse)").matches;
     const lowEnd = (navigator.hardwareConcurrency || 8) <= 4 || coarse || host.clientWidth < 640;
     const POINTS = opts.points || (lowEnd ? 180 : 333);
-    const SEGMENTS = opts.segments || (lowEnd ? 40 : 100);
+    // 100 segments per leg in the original; 60 is indistinguishable at this size.
+    const SEGMENTS = opts.segments || (lowEnd ? 40 : 60);
     const LEGS = 9;
     const IDLE_MS = 4000;
 
     const canvas = document.createElement("canvas");
     canvas.setAttribute("aria-hidden", "true");
     canvas.setAttribute("role", "presentation");
-    canvas.tabIndex = -1;
     canvas.style.cssText = "display:block;width:100%;height:100%;pointer-events:none";
     host.appendChild(canvas);
     const ctx = canvas.getContext("2d");
@@ -69,13 +69,21 @@
     let raf = 0, visible = true, lastInput = -Infinity, destroyed = false;
     let lastT = 0, slowSum = 0, slowN = 0, slowRuns = 0;
     const startedAt = performance.now();
-    /** @type {{x:number, y:number, len:number, r:number}[]} */
-    let pts = [];
-    /** @type {{follow(x:number, y:number):void, rescale(sx:number, sy:number):void, tick(t:number, legs:Path2D|null):void}[]} */
+    /** Last pointer position in client coordinates, mapped to the host once per frame. */
+    let pending = null;
+    /**
+     * @typedef {{x:number, y:number, len:number, r:number}} Pt
+     * @typedef {{follow(x:number, y:number):void, rescale(sx:number, sy:number):void,
+     *   tick(t:number, legs:Path2D|null):void, dots(path:Path2D):void}} Spider
+     */
+    /** @type {Spider[]} */
     let spiders = [];
     const feet = many(LEGS, (i) => ({ x: cos((i / LEGS) * PI * 2), y: sin((i / LEGS) * PI * 2) }));
 
+    // As in the original, each spider owns its own dot field.
     function spawn() {
+      /** @type {Pt[]} */
+      const pts = many(POINTS, () => ({ x: rnd(w), y: rnd(h), len: 0, r: 0 }));
       const seed = rnd(100);
       let tx = rnd(w), ty = rnd(h);
       let x = rnd(w), y = rnd(h);
@@ -84,7 +92,18 @@
       const rScale = rnd(100, 150);
       return {
         follow(nx, ny) { tx = nx; ty = ny; },
-        rescale(sx, sy) { tx *= sx; ty *= sy; x *= sx; y *= sy; },
+        rescale(sx, sy) {
+          tx *= sx; ty *= sy; x *= sx; y *= sy;
+          for (const p of pts) { p.x *= sx; p.y *= sy; }
+        },
+        dots(path) {
+          for (const pt of pts) {
+            const r = pt.r;
+            // Sub-pixel dots look the same as squares and are much cheaper to fill.
+            if (r < 0.75) path.rect(pt.x - r, pt.y - r, r * 2, r * 2);
+            else { path.moveTo(pt.x + r, pt.y); path.arc(pt.x, pt.y, r, 0, PI * 2); }
+          }
+        },
         /** Advances the spider and appends its legs to the current path. */
         tick(t, legs) {
           const r = w / rScale;
@@ -101,8 +120,7 @@
             let pr = min(2, w / len / 5);
             const increasing = len < w / 10 && i++ < 8;
             if (increasing) pr *= 1.5;
-            // Both spiders paint every dot; the union is the larger circle.
-            pt.r = max(pt.r, pr);
+            pt.r = pr;
             pt.len = max(0, min(pt.len + (increasing ? 0.1 : -0.1), 1));
             if (!legs) continue;
             if (pt.len) {
@@ -136,17 +154,13 @@
       if (nw === w && nh === h && nd === dpr) return false;
       if (w && h) {
         const sx = nw / w, sy = nh / h;
-        for (const p of pts) { p.x *= sx; p.y *= sy; }
         spiders.forEach((s) => s.rescale(sx, sy));
       }
       w = nw; h = nh; dpr = nd;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       // The field is created on the first non-zero size (the host may start hidden).
-      if (!pts.length) {
-        pts = many(POINTS, () => ({ x: rnd(w), y: rnd(h), len: 0, r: 0 }));
-        spiders = many(2, spawn);
-      }
+      if (!spiders.length) spiders = many(2, spawn);
       return true;
     }
 
@@ -154,22 +168,24 @@
     readInk();
 
     function frame(t, draw = true) {
-      if (!pts.length && !resize()) return;
+      if (!spiders.length && !resize()) return;
+      if (pending) {
+        // Map to the host here, once per frame, rather than reading layout on
+        // every pointer event. Clamp so the spiders stay inside the hero.
+        const b = host.getBoundingClientRect();
+        const px = max(0, min(w, pending.x - b.left)), py = max(0, min(h, pending.y - b.top));
+        spiders.forEach((s) => s.follow(px, py));
+        pending = null;
+      }
       // Idle: no pointer for a while, so pick a fresh spot to wander to.
       if (performance.now() - lastInput > IDLE_MS && random() < 0.006) {
         spiders.forEach((s) => s.follow(rnd(w), rnd(h)));
       }
       const legs = draw ? new Path2D() : null;
-      for (const pt of pts) pt.r = 0;
       spiders.forEach((s) => s.tick(t / 1000, legs));
       if (!legs) return;
       const dots = new Path2D();
-      for (const pt of pts) {
-        const r = pt.r;
-        // Sub-pixel dots look the same as squares and are much cheaper to fill.
-        if (r < 0.75) dots.rect(pt.x - r, pt.y - r, r * 2, r * 2);
-        else { dots.moveTo(pt.x + r, pt.y); dots.arc(pt.x, pt.y, r, 0, PI * 2); }
-      }
+      spiders.forEach((s) => s.dots(dots));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = ctx.strokeStyle = ink;
@@ -199,7 +215,8 @@
       const avg = slowSum / slowN;
       slowSum = 0; slowN = 0;
       slowRuns = avg > 22 ? slowRuns + 1 : 0;
-      if (slowRuns >= 2 && dpr > 1) { slowRuns = 0; dprCap = max(1, dpr - 0.5); resize(); }
+      // Very slow (under 30 fps): go straight to 1x.
+      if (slowRuns >= 2 && dpr > 1) { slowRuns = 0; dprCap = avg > 33 ? 1 : max(1, dpr - 0.5); resize(); }
     }
     function schedule() {
       if (destroyed || reduce || raf || !visible || document.hidden) return;
@@ -214,9 +231,8 @@
     }
 
     function toLocal(cx, cy) {
-      const b = host.getBoundingClientRect();
       lastInput = performance.now();
-      spiders.forEach((s) => s.follow(cx - b.left, cy - b.top));
+      pending = { x: cx, y: cy };
     }
     const onPointer = (e) => toLocal(e.clientX, e.clientY);
     const onTouch = (e) => { const t = e.touches[0]; if (t) toLocal(t.clientX, t.clientY); };
