@@ -636,6 +636,7 @@ body:not(.live) .live-only { display: none !important; }
 @media print {
   .top, .spider-layer, #heroField, .hero-dial, .lis-dial, .hero-lead, .hero-callout, .hero-xy, .ring-stage, .ring-ctrls, .toast { display: none !important; }
   .hero, .hero-pin { height: auto !important; min-height: 0 !important; position: static !important; }
+  .hero-head, .hero-bar { opacity: 1 !important; transform: none !important; }
   .rv, .swarm-armed .bcard { opacity: 1 !important; transform: none !important; }
   body { background: #fff; color: #000; }
 }

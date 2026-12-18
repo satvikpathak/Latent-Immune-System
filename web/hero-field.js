@@ -214,8 +214,14 @@ void main() {
     gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
     if (!F.hooked) {
       F.hooked = true;
-      canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); stop(); F.gl = null; F.lost = true; hero.classList.remove("has-field"); });
-      canvas.addEventListener("webglcontextrestored", () => {
+      const glCanvas = canvas;
+      glCanvas.addEventListener("webglcontextlost", (e) => {
+        e.preventDefault(); stop(); F.gl = null; F.lost = true; hero.classList.remove("has-field");
+        // no restore within 3 s: give up on WebGL and show the Canvas 2D still on a fresh canvas
+        setTimeout(() => { if (F.lost && canvas === glCanvas) { swapCanvas(); F.lost = false; still(); } }, 3000);
+      });
+      glCanvas.addEventListener("webglcontextrestored", () => {
+        if (canvas !== glCanvas) return;
         F.lost = false;
         let ok = false;
         try { ok = initGL(); } catch (err) { ok = false; }
@@ -295,6 +301,8 @@ void main() {
   let callKey = "";
   function drawCallout() {
     if (!call || !F.M) return;
+    // context lost: nothing is drawn, so no callout or leader line either
+    if (F.lost) { hero.style.setProperty("--call-o", "0"); return; }
     const i = F.hoverIdx >= 0 ? F.hoverIdx : F.focus;
     const [px, py] = project(16 + i);
     const left = small() ? px > F.w * 0.5 : px > F.w * 0.62;
@@ -437,7 +445,8 @@ void main() {
     // ended by anything but another input: put the dial back to its resting value
     const finish = () => { if (stopped) return; cancel(); send(to, "input"); send(to, "change"); };
     document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-open-lab], a[href^='#']")) finish(); }, { capture: true, once: true });
-    ["pointerdown", "keydown", "touchstart"].forEach((t) => inp.addEventListener(t, cancel, { once: true, passive: true }));
+    // a press on the dial first puts it at the resting value, so a press that never moves it cannot strand it at 0
+    ["pointerdown", "keydown", "touchstart"].forEach((t) => inp.addEventListener(t, finish, { once: true, passive: true }));
     // any input or change the sweep did not send itself (a reader, a test, the lab) ends it for good
     const foreign = () => { if (!sending) cancel(); };
     inp.addEventListener("input", foreign); inp.addEventListener("change", foreign);
@@ -505,11 +514,11 @@ void main() {
      the field is on screen and condensed, and the held-out clusters that are glowing right now. */
   window.SpiderSource = {
     field() {
-      if (!F.ready || !F.samp || !F.visible || F.intro < 0.9 || F.vy == null) return null;
+      if (F.lost || !F.ready || !F.samp || !F.visible || F.intro < 0.9 || F.vy == null) return null;
       return { pts: F.sp, n: F.samp.length, top: F.vy, bottom: F.vy + F.h };
     },
     lures() {
-      if (!F.ready || !F.M || !F.visible || F.intro < 0.6 || F.scroll > 0.6) return [];
+      if (F.lost || !F.ready || !F.M || !F.visible || F.intro < 0.6 || F.scroll > 0.6) return [];
       const L = [];
       for (let i = 0; i < 8; i++) if (F.hot[16 + i] > 0.5) { const p = project(16 + i); L.push({ x: p[0] + F.vx, y: p[1] + F.vy, w: F.hot[16 + i] }); }
       return L;
