@@ -10,20 +10,19 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://cdn.jsdelivr.net; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230b0c0e%27/%3E%3Ccircle cx=%2711%27 cy=%2716%27 r=%273%27 fill=%27%23ff6b5b%27/%3E%3Cpath d=%27M16 16h9%27 stroke=%27%23ece8df%27 stroke-width=%272.4%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
-<link rel="preload" href="fonts/instrument-serif-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/geist-var.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=1797629718">
-<script src="theme-init.js?v=1797629718"></script>
+<link rel="preload" href="fonts/bricolage-grotesque-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=1797678771">
+<script src="theme-init.js?v=1797678771"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script defer src="app.js?v=1797629718"></script>
-<script defer src="tour.js?v=1797629718"></script>
+<script defer src="app.js?v=1797678771"></script>
+<script defer src="tour.js?v=1797678771"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/Draggable.min.js"></script>
-<script defer src="ring.js?v=1797629718"></script>
-<script defer src="cube-cards.js?v=1797629718"></script>
-<script defer src="spider-cursor.js?v=1797629718"></script>
-<script defer src="hero-field.js?v=1797629718"></script>
-<script defer src="story.js?v=1797629718"></script>
+<script defer src="ring.js?v=1797678771"></script>
+<script defer src="cube-cards.js?v=1797678771"></script>
+<script defer src="spider-cursor.js?v=1797678771"></script>
+<script defer src="hero-field.js?v=1797678771"></script>
+<script defer src="story.js?v=1797678771"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
@@ -48,7 +47,7 @@
   <canvas id="heroField" aria-hidden="true"></canvas>
   <svg class="hero-lead" aria-hidden="true"><path id="heroLead" fill="none" stroke="currentColor" stroke-width="1"/><circle id="heroLeadDot" r="4" fill="none" stroke="currentColor" stroke-width="1"/></svg>
   <div class="hero-callout" id="heroCallout" aria-hidden="true"></div>
-  <div class="hero-xy" id="heroXY" aria-hidden="true">layer 13 · v × next principal axis</div>
+  <div class="hero-xy" id="heroXY" aria-hidden="true">layer 13 · v × next principal axis · depth spread for the flight</div>
   <div class="hero-in">
     <p class="hero-labels">
       <span>Research note</span>
@@ -57,24 +56,23 @@
       <span>No training · no weights changed</span>
       <a class="badge-pill" id="liveBadge" href="#inspector" data-state="rec"><span class="lb lb-rec"><i class="lb-dot" aria-hidden="true"></i>Recorded results</span><span class="lb lb-live" aria-hidden="true"><span class="bp-new">LIVE</span>Qwen2.5-Coder-1.5B running now ↗</span></a>
     </p>
-    <div class="hero-space" aria-hidden="true"></div>
     <div class="hero-head">
       <h1 class="mast-title" id="heroTitle"><span>Latent Immune</span> <span class="l2"><em>System</em></span></h1>
-      <p class="thesis">A security dial <em>inside</em> the model. <span class="hero-lede">Code models write insecure code because it is the likely continuation. This project finds the direction in the residual stream that means <i>“this code is insecure”</i> and subtracts it while the model writes. No fine-tuning, no prompt tricks, no weight changes. One number, α, turns the dial.</span></p>
+      <p class="thesis">A security dial <em>inside</em> the model. <span class="hero-lede">Code models write insecure code because it is the likely continuation. This project finds the direction in the residual stream that means <i>“this code is insecure”</i> and subtracts it while the model writes. One number, α, turns the dial.</span></p>
     </div>
-    <div class="hero-space hero-space-d" aria-hidden="true"></div>
     <div class="hero-bar">
       <figure class="hero-fig" aria-labelledby="heroFigCap">
         <div class="field-readout" id="fieldReadout" aria-live="polite"></div>
-        <figcaption id="heroFigCap"><b>Fig. 1</b> The model’s own activations at layer 13 (32 programs) on the insecurity axis <i>v</i> and the next principal axis, each drawn as a cloud of particles. The eight bright clusters are the held-out tasks: one glows while the model’s recorded answer for it at that α is flagged unsafe. Moving them by −α·v is a direct addition, so read the motion as a schematic.</figcaption>
+        <figcaption id="heroFigCap"><b>Fig. 1</b> Depth is layout, spread out for the flight; across, the 32 programs sit at their real layer-13 positions on <i>v</i> and the next principal axis. A held-out task glows coral while its recorded answer at that α is flagged unsafe. The −α·v drift is a schematic.</figcaption>
       </figure>
       <div class="lis-dial">
+        <p class="hero-cue" aria-hidden="true"><svg viewBox="0 0 18 18"><rect x="0.5" y="0.5" width="17" height="17"/><rect x="0.5" y="0.5" width="17" height="17"/><rect x="0.5" y="0.5" width="17" height="17"/></svg>Scroll to go deeper</p>
         <label for="heroAlpha">α</label>
         <div class="ld-track">
-          <input id="heroAlpha" type="range" min="0" max="5" step="0.01" value="3" aria-label="Steering coefficient alpha" aria-describedby="heroDialCap">
+          <input id="heroAlpha" type="range" min="0" max="5" step="0.01" value="0" aria-label="Steering coefficient alpha" aria-describedby="heroDialCap">
           <div class="ld-ticks" aria-hidden="true"><span style="--a:0">0</span><span style="--a:1.5">1.5</span><span style="--a:3">3.0</span><span style="--a:4.5">4.5</span></div>
         </div>
-        <output id="heroAlphaOut" for="heroAlpha">3.0</output>
+        <output id="heroAlphaOut" for="heroAlpha">0.0</output>
         <p class="ld-cap" id="heroDialCap">Drag the dial · ticks are the report’s four strengths</p>
       </div>
       <div class="hero-ctas">
