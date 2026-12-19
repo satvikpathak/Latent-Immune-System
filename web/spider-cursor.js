@@ -382,9 +382,11 @@
       if (!reduce) wake();
       else {
         // no animation loop here: paint after the scroll, and again once scroll reveals have settled
-        clearTimeout(scrollT); scrollT = setTimeout(() => { scrollT = 0; staticFrame(); }, 120);
-        clearTimeout(settleT); settleT = setTimeout(staticFrame, 1200);
-        clearTimeout(settleT2); settleT2 = setTimeout(staticFrame, 2200);
+        // each paint only if still reduced and parked (the reader may have scrolled back or changed the setting)
+        const paint = () => { if (reduce && parkedNow() && !destroyed) staticFrame(); };
+        clearTimeout(scrollT); scrollT = setTimeout(() => { scrollT = 0; paint(); }, 120);
+        clearTimeout(settleT); settleT = setTimeout(paint, 1200);
+        clearTimeout(settleT2); settleT2 = setTimeout(paint, 2200);
       }
     };
     const onResize = () => { if (resize()) { gutDirty = true; if (reduce) staticFrame(); else wake(); } };
