@@ -11,12 +11,12 @@ The demonstration page (`web/`) uses or adapts the following work.
   redistribution on their own. Licence: https://github.com/DavidHDev/react-bits/blob/main/LICENSE.md
 - **Spider cursor** (`web/spider-cursor.js`): port of the 21st.dev "spider cursor" community component,
   after the CodePen "spiders" by strangerintheq, MIT. Full notice in the file header. On this site the
-  layer covers the whole viewport and, over the landing field, the legs hold the field's particles and the
-  spiders hunt the clusters flagged unsafe (changes listed in the file header).
-- **Landing field** (`web/hero-field.js`): a GPU point field with a pointer push, technique after the React
-  Bits components Particles and Dot Grid (MIT + Commons Clause, as above). Written from scratch in raw
-  WebGL 1; no React Bits code is copied. The positions are the model's real layer-13 activations from
-  `web/data/results.json`.
+  layer covers the whole viewport; past the landing the spiders park at the left and right edges
+  (changes listed in the file header).
+- **Landing field** (`web/hero-field.js`): a GPU point field with a perspective camera and a pointer push,
+  technique after the React Bits component Particles (MIT + Commons Clause, as above). Written from
+  scratch in raw WebGL 1; no React Bits code is copied. The x and y positions are the model's real
+  layer-13 activations from `web/data/results.json`; depth is layout for the flight.
 - **Direction-aware cube cards** (`web/cube-cards.js`): technique after Noel Delgado's "Direction Aware 3D
   Cube Animation" CodePen, MIT. Notice in the file header.
 - The cursor swarm in `web/story.js` (three cursors that rubber-band select the result cards) is written
@@ -24,8 +24,12 @@ The demonstration page (`web/`) uses or adapts the following work.
 
 ## Fonts (self-hosted in `web/fonts/`, SIL Open Font License 1.1; licence files alongside)
 
-- Instrument Serif, Copyright 2022 The Instrument Serif Project Authors.
-- Geist and Geist Mono, Copyright 2024 The Geist Project Authors.
+- Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project Authors
+  (https://github.com/ateliertriay/bricolage). Variable font from the Fontsource package
+  (@fontsource-variable/bricolage-grotesque), subset here to Latin and to weights 300-700.
+- JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors
+  (https://github.com/JetBrains/JetBrainsMono). Latin and Greek variable files from the Fontsource package
+  (@fontsource-variable/jetbrains-mono).
 
 ## Libraries loaded from public CDNs
 
