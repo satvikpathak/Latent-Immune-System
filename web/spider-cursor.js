@@ -262,6 +262,7 @@
 
     resize();
     readInk();
+    if (parkedNow()) chooseSides(); // loaded already past the landing (restored scroll, deep link)
 
     function frame(t, draw = true) {
       if (!spiders.length && !resize()) return;
@@ -374,12 +375,17 @@
     const onPointer = (e) => toLocal(e.clientX, e.clientY);
     const onTouch = (e) => { const t = e.touches[0]; if (t) toLocal(t.clientX, t.clientY); };
     const onVisibility = () => (document.hidden ? stop() : schedule());
-    let scrollT = 0;
+    let scrollT = 0, settleT = 0, settleT2 = 0;
     const onScroll = () => {
       if (!parkedNow()) return;
       gutDirty = true; gutBurst = performance.now() + 2000;
       if (!reduce) wake();
-      else if (!scrollT) scrollT = setTimeout(() => { scrollT = 0; staticFrame(); }, 120);
+      else {
+        // no animation loop here: paint after the scroll, and again once scroll reveals have settled
+        clearTimeout(scrollT); scrollT = setTimeout(() => { scrollT = 0; staticFrame(); }, 120);
+        clearTimeout(settleT); settleT = setTimeout(staticFrame, 1200);
+        clearTimeout(settleT2); settleT2 = setTimeout(staticFrame, 2200);
+      }
     };
     const onResize = () => { if (resize()) { gutDirty = true; if (reduce) staticFrame(); else wake(); } };
     const onMotionPref = () => {
@@ -451,7 +457,7 @@
         window.removeEventListener("touchmove", onTouch);
         document.removeEventListener("visibilitychange", onVisibility);
         window.removeEventListener("scroll", onScroll);
-        if (scrollT) clearTimeout(scrollT);
+        clearTimeout(scrollT); clearTimeout(settleT); clearTimeout(settleT2);
         if (ro) ro.disconnect();
         if (io) io.disconnect();
         mo.disconnect();
