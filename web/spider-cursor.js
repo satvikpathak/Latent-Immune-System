@@ -93,15 +93,66 @@
     const MIN_APART = 0.1;   // the push starts below this distance, x hero width
     const ORBIT = 0.25;      // turn rate of the offset circle, radians per second
 
-    /* Parking past the landing: each spider has its own edge spot, partly off-screen, at different
-       heights so they never line up, well clear of the text column. */
+    /* Parking past the landing: each spider takes the side it is already on (so they never cross on
+       the walk) and parks in the free gutter beside the content at that height. The gutter is measured
+       from the text and figure boxes in view; when it is narrower than the spider, the spider sits
+       partly or fully off-screen so only its legs show, never over the content. The upper and lower
+       heights keep the two apart. Re-measured as the page scrolls under the fixed layer. */
     const root = document.documentElement;
     const parkedNow = () => root.classList.contains("lis-park");
     let park = parkedNow() ? 1 : 0; // eased 0..1
-    const spot = (i) => {
+    // Content = every element that carries its own text, plus media and controls (cached for 2 s).
+    const MEDIA = /^(IMG|SVG|CANVAS|VIDEO|PRE|TABLE|BUTTON|INPUT|SELECT|TEXTAREA)$/i;
+    let leaves = [], leavesAt = -Infinity;
+    function contentLeaves() {
+      if (performance.now() - leavesAt < 2000) return leaves;
+      leavesAt = performance.now(); leaves = [];
+      for (const rootEl of [document.getElementById("main"), document.querySelector("footer.outer")]) {
+        if (!rootEl) continue;
+        for (const el of rootEl.querySelectorAll("*")) {
+          if (MEDIA.test(el.tagName) || el.matches("figure, .card, .bcard, .tour-stage")) { leaves.push(el); continue; }
+          if (el.closest("svg")) continue;
+          for (const n of el.childNodes) if (n.nodeType === 3 && n.nodeValue.trim()) { leaves.push(el); break; }
+        }
+      }
+      return leaves;
+    }
+    const side = [0, 1];     // edge each spider parks at: 0 left, 1 right
+    const spots = [null, null];
+    let gutAt = -Infinity, gutDirty = true, gutBurst = 0;
+    const reachParked = () => w / 20; // legs reach dots this far from the body when parked
+    function chooseSides() {
+      const [a, b] = spiders;
+      if (!a || !b) return;
+      side[0] = a.pos().x <= b.pos().x ? 0 : 1;
+      side[1] = 1 - side[0];
+    }
+    function measureSpots() {
+      gutAt = performance.now(); gutDirty = false;
+      const E = reachParked() + 10;
+      const rects = [];
+      for (const el of contentLeaves()) {
+        const q = el.getBoundingClientRect();
+        if (q.width < 1 || q.height < 1 || q.bottom < 0 || q.top > h) continue;
+        rects.push(q);
+      }
       const edge = w < 640 ? 4 : max(6, w * 0.006);
-      return { x: i ? w - edge : edge, y: h * (i ? 0.7 : 0.34) };
-    };
+      const pick = (sd, ys) => {
+        let best = null;
+        for (const fy of ys) {
+          const y = h * fy, y0 = y - E - 14, y1 = y + E + 14;
+          let lim = sd ? 0 : w; // the content edge facing this side, in this band
+          for (const q of rects) if (q.bottom > y0 && q.top < y1) lim = sd ? max(lim, q.right) : min(lim, q.left);
+          const free = sd ? w - lim : lim;
+          if (!best || free > best.free + 4) best = { free, y, lim };
+        }
+        return { x: sd ? max(w - edge, best.lim + E) : min(edge, best.lim - E), y: best.y };
+      };
+      for (let i = 0; i < 2; i++) spots[i] = side[i] ? pick(1, [0.7, 0.62, 0.78, 0.54]) : pick(0, [0.32, 0.4, 0.24, 0.48]);
+    }
+    const spot = (i) => { if (!spots[i]) measureSpots(); return spots[i]; };
+    // the twitch only moves outwards, so it can never step into the content
+    const twitch = (i) => { const p = spot(i); return { x: p.x + (side[i] ? rnd(8) : -rnd(8)), y: p.y + rnd(24, -12) }; };
     let twitchAt = 0;
     let moved = 1, settled = 0, nap = 0, lastFrameT = 0;
 
@@ -119,11 +170,13 @@
       // wobble cannot cancel the separation.
       const walk = { x: rnd(0.025, 0.025), y: rnd(0.025, 0.025) };
       const rScale = rnd(100, 150);
+      let bb = [x, y, x, y];
       return {
         follow(nx, ny) { tx = nx; ty = ny; },
         pos() { return { x, y }; },
         place(nx, ny) { x = tx = nx; y = ty = ny; },
-        nudge(dx, dy) { x = max(0, min(w, x + dx)); y = max(0, min(h, y + dy)); },
+        nudge(dx, dy) { x = max(min(0, x), min(max(w, x), x + dx)); y = max(0, min(h, y + dy)); },
+        box() { return bb; },
         rescale(sx, sy) {
           tx *= sx; ty *= sy; x *= sx; y *= sy;
           for (const p of pts) { p.x *= sx; p.y *= sy; }
@@ -153,6 +206,7 @@
         /** Updates the dot field and appends the legs to the current path. */
         reach(legs) {
           const r = w / rScale;
+          bb = [x - r - 2, y - r - 2, x + r + 2, y + r + 2];
           let i = 0;
           for (const pt of pts) {
             const len = hypot(pt.x - x, pt.y - y);
@@ -166,7 +220,10 @@
               const k = pt.len * pt.len;
               for (const f of feet) {
                 const x1 = x + f.x * r, y1 = y + f.y * r;
-                line(legs, lerp(x1, pt.x, k), lerp(y1, pt.y, k), x1, y1);
+                const ex = lerp(x1, pt.x, k), ey = lerp(y1, pt.y, k);
+                line(legs, ex, ey, x1, y1);
+                if (ex - 4 < bb[0]) bb[0] = ex - 4; if (ey - 4 < bb[1]) bb[1] = ey - 4;
+                if (ex + 4 > bb[2]) bb[2] = ex + 4; if (ey + 4 > bb[3]) bb[3] = ey + 4;
               }
             }
           }
@@ -213,9 +270,12 @@
         // past the landing: ignore the pointer, hold the edge spot with a small twitch now and then
         pending = null;
         const now = performance.now();
-        if (now > twitchAt) {
-          twitchAt = now + 1400 + random() * 1800;
-          spiders.forEach((s, i) => { const p = spot(i); s.follow(p.x + rnd(16, -8), p.y + rnd(24, -12)); });
+        // after a scroll, keep re-measuring for 2 s: scroll reveals move content in after the scroll stops
+        const regut = (gutDirty && now - gutAt > 150) || (now < gutBurst && now - gutAt > 300) || now > twitchAt;
+        if (regut) measureSpots();
+        if (now > twitchAt || regut) {
+          if (now > twitchAt) twitchAt = now + 1400 + random() * 1800;
+          spiders.forEach((s, i) => { const p = twitch(i); s.follow(p.x, p.y); });
         }
       } else if (pending) {
         // Map to the host here, once per frame, rather than reading layout on
@@ -259,7 +319,7 @@
       const minD = MIN_APART * w;
       if (d >= minD) return;
       if (d < 1e-3) { dx = 1; dy = 0; d = 1; } // exactly on top: push sideways
-      const push = ((minD - d) / 3) / d;
+      const push = ((minD - d) / (park > 0.02 && park < 0.99 ? 2 : 3)) / d;
       a.nudge(-dx * push, -dy * push);
       b.nudge(dx * push, dy * push);
     }
@@ -271,7 +331,7 @@
       frame(t);
       adapt(t);
       // parked and still: sleep until the next twitch instead of redrawing an unchanged frame
-      settled = parkedNow() && park > 0.99 && moved < 0.3 ? settled + 1 : 0;
+      settled = parkedNow() && park > 0.99 && moved < 0.3 && !gutDirty && performance.now() > gutBurst ? settled + 1 : 0;
       const wait = twitchAt - performance.now();
       if (settled > 8 && wait > 50) { settled = 0; lastT = 0; lastFrameT = 0; nap = setTimeout(() => { nap = 0; schedule(); }, wait); return; }
       schedule();
@@ -300,7 +360,7 @@
     function wake() { if (nap) { clearTimeout(nap); nap = 0; } schedule(); }
 
     function staticFrame() {
-      if (parkedNow()) { park = 1; spiders.forEach((s, i) => { const p = spot(i); s.place(p.x, p.y); }); }
+      if (parkedNow()) { park = 1; measureSpots(); spiders.forEach((s, i) => { const p = spot(i); s.place(p.x, p.y); }); }
       // Let the legs settle (len grows 0.1 per tick), then paint once.
       for (let i = 0; i < 30; i++) frame(i * 16, false);
       frame(30 * 16);
@@ -314,7 +374,14 @@
     const onPointer = (e) => toLocal(e.clientX, e.clientY);
     const onTouch = (e) => { const t = e.touches[0]; if (t) toLocal(t.clientX, t.clientY); };
     const onVisibility = () => (document.hidden ? stop() : schedule());
-    const onResize = () => { if (resize()) { if (reduce) staticFrame(); else wake(); } };
+    let scrollT = 0;
+    const onScroll = () => {
+      if (!parkedNow()) return;
+      gutDirty = true; gutBurst = performance.now() + 2000;
+      if (!reduce) wake();
+      else if (!scrollT) scrollT = setTimeout(() => { scrollT = 0; staticFrame(); }, 120);
+    };
+    const onResize = () => { if (resize()) { gutDirty = true; if (reduce) staticFrame(); else wake(); } };
     const onMotionPref = () => {
       reduce = motionQuery.matches;
       if (reduce) { stop(); staticFrame(); } else schedule();
@@ -336,6 +403,7 @@
     window.addEventListener("touchstart", onTouch, { passive: true });
     window.addEventListener("touchmove", onTouch, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
     listen(motionQuery, onMotionPref);
     watchDpr();
@@ -354,7 +422,7 @@
     const mo = new MutationObserver(() => {
       readInk();
       const p = parkedNow();
-      if (p !== wasParked) { wasParked = p; twitchAt = 0; if (!p) spiders.forEach((s) => s.follow(w * 0.5, h * 0.45)); if (!reduce) wake(); }
+      if (p !== wasParked) { wasParked = p; twitchAt = 0; if (p) { chooseSides(); measureSpots(); gutBurst = performance.now() + 2000; } else spiders.forEach((s) => s.follow(w * 0.5, h * 0.45)); if (!reduce) wake(); }
       if (reduce) staticFrame(); else wake();
     });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
@@ -365,6 +433,8 @@
       running: () => raf !== 0,
       /** Spider centres in host pixels, plus the host width (for tests). */
       positions: () => ({ w, spiders: spiders.map((sp) => sp.pos()) }),
+      /** Drawn extent of each spider (body, legs, gripped dots) in host pixels (for tests). */
+      boxes: () => spiders.map((sp) => sp.box().slice()),
       destroy() {
         destroyed = true;
         stop();
@@ -380,6 +450,8 @@
         window.removeEventListener("touchstart", onTouch);
         window.removeEventListener("touchmove", onTouch);
         document.removeEventListener("visibilitychange", onVisibility);
+        window.removeEventListener("scroll", onScroll);
+        if (scrollT) clearTimeout(scrollT);
         if (ro) ro.disconnect();
         if (io) io.disconnect();
         mo.disconnect();
