@@ -101,25 +101,48 @@
     const root = document.documentElement;
     const parkedNow = () => root.classList.contains("lis-park");
     let park = parkedNow() ? 1 : 0; // eased 0..1
-    // Content = every element that carries its own text, plus media and controls (cached for 2 s).
+    /* Content = every element that carries its own text, plus media, controls, figures and cards.
+       The list and its rects are cached in document space and clipped to their scroll / clip containers
+       (a code box, the tour rail, a table on a phone), so scrolling the page needs no layout reads; only
+       sticky subtrees are read live. A MutationObserver on the content invalidates the cache. */
     const MEDIA = /^(IMG|SVG|CANVAS|VIDEO|PRE|TABLE|BUTTON|INPUT|SELECT|TEXTAREA)$/i;
-    let leaves = [], leavesAt = -Infinity;
-    function contentLeaves() {
-      if (performance.now() - leavesAt < 2000) return leaves;
-      leavesAt = performance.now(); leaves = [];
-      for (const rootEl of [document.getElementById("main"), document.querySelector("footer.outer")]) {
-        if (!rootEl) continue;
-        for (const el of rootEl.querySelectorAll("*")) {
-          if (MEDIA.test(el.tagName) || el.matches("figure, .card, .bcard, .tour-stage")) { leaves.push(el); continue; }
-          if (el.closest("svg")) continue;
-          for (const n of el.childNodes) if (n.nodeType === 3 && n.nodeValue.trim()) { leaves.push(el); break; }
+    const BLOCKS = "figure, .card, .bcard, .tour-stage";
+    const PAD = 16; // vertical slack for scroll-driven transforms
+    let entries = [], clips = [], listDirty = true, rectsDirty = true, listAt = -Infinity;
+    const isect = (a, b) => [max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])];
+    const docRect = (el) => { const q = el.getBoundingClientRect(); return [q.left + scrollX, q.top + scrollY, q.right + scrollX, q.bottom + scrollY]; };
+    function buildList() {
+      listDirty = false; rectsDirty = true; listAt = performance.now();
+      entries = []; clips = [];
+      const walk = (el, c, live) => {
+        for (const ch of el.children) {
+          const cs = getComputedStyle(ch);
+          if (cs.display === "none") continue;
+          const lv = live || cs.position === "sticky" || cs.position === "fixed";
+          let cc = c;
+          if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+            clips.push({ el: ch, parent: c, live: lv, r: null }); cc = clips.length - 1;
+            // a box that really scrolls (tour rail, code box, wide table) is content as a whole: whatever its
+            // own scrolling exposes stays inside it, so no re-read is needed while it scrolls
+            const scrolls = /auto|scroll/.test(cs.overflowX + cs.overflowY) && (ch.scrollWidth > ch.clientWidth + 1 || ch.scrollHeight > ch.clientHeight + 1);
+            if (scrolls && cs.visibility !== "hidden") entries.push({ el: ch, c, live: lv, r: null });
+          }
+          let leaf = MEDIA.test(ch.tagName) || ch.matches(BLOCKS);
+          if (!leaf) for (const n of ch.childNodes) if (n.nodeType === 3 && n.nodeValue.trim()) { leaf = true; break; }
+          if (leaf && cs.visibility !== "hidden") entries.push({ el: ch, c: cc, live: lv, r: null });
+          if (!/^svg$/i.test(ch.tagName)) walk(ch, cc, lv);
         }
-      }
-      return leaves;
+      };
+      for (const rootEl of [document.getElementById("main"), document.querySelector("footer.outer")]) if (rootEl) walk(rootEl, -1, false);
     }
+    const clipOf = (e) => (e.c >= 0 ? clips[e.c].r : null);
+    function readClip(c) { let q = docRect(c.el); if (c.parent >= 0) q = isect(q, clips[c.parent].r); c.r = q; }
+    function readEntry(e) { const q = docRect(e.el); const cl = clipOf(e); e.r = cl ? isect(q, cl) : q; }
+    function refreshRects() { rectsDirty = false; for (const c of clips) readClip(c); for (const e of entries) readEntry(e); }
     const side = [0, 1];     // edge each spider parks at: 0 left, 1 right
     const spots = [null, null];
-    let gutAt = -Infinity, gutDirty = true, gutBurst = 0;
+    let gutAt = -Infinity, gutDirty = true;
+    const jit = [{ x: 0, y: 0 }, { x: 0, y: 0 }]; // each spider's current twitch offset, rerolled only on the twitch timer
     const reachParked = () => w / 20; // legs reach dots this far from the body when parked
     function chooseSides() {
       const [a, b] = spiders;
@@ -127,14 +150,22 @@
       side[0] = a.pos().x <= b.pos().x ? 0 : 1;
       side[1] = 1 - side[0];
     }
-    function measureSpots() {
+    // fresh: re-read the boxes if they are stale (a forced layout, only when the page is still);
+    // otherwise use the cache, reading only sticky subtrees live
+    function measureSpots(fresh = true) {
       gutAt = performance.now(); gutDirty = false;
       const E = reachParked() + 10;
+      const ready = entries.length && entries[0].r;
+      if (listDirty && (!ready || (fresh && performance.now() - listAt > 1000))) buildList();
+      if (rectsDirty && (fresh || !(entries.length && entries[0].r))) refreshRects();
+      else { for (const c of clips) if (c.live) readClip(c); for (const e of entries) if (e.live) readEntry(e); }
       const rects = [];
-      for (const el of contentLeaves()) {
-        const q = el.getBoundingClientRect();
-        if (q.width < 1 || q.height < 1 || q.bottom < 0 || q.top > h) continue;
-        rects.push(q);
+      for (const e of entries) {
+        const q = e.r;
+        if (!q || q[2] - q[0] < 1 || q[3] - q[1] < 1) continue;
+        const top = q[1] - scrollY - PAD, bottom = q[3] - scrollY + PAD;
+        if (bottom < 0 || top > h) continue;
+        rects.push({ left: q[0] - scrollX, right: q[2] - scrollX, top, bottom });
       }
       const edge = w < 640 ? 4 : max(6, w * 0.006);
       const pick = (sd, ys) => {
@@ -152,9 +183,10 @@
     }
     const spot = (i) => { if (!spots[i]) measureSpots(); return spots[i]; };
     // the twitch only moves outwards, so it can never step into the content
-    const twitch = (i) => { const p = spot(i); return { x: p.x + (side[i] ? rnd(8) : -rnd(8)), y: p.y + rnd(24, -12) }; };
+    const rollJit = () => { for (let i = 0; i < 2; i++) jit[i] = { x: side[i] ? rnd(8) : -rnd(8), y: rnd(24, -12) }; };
+    const retarget = () => spiders.forEach((sp, i) => { const p = spot(i); sp.follow(p.x + jit[i].x, p.y + jit[i].y); });
     let twitchAt = 0;
-    let moved = 1, settled = 0, nap = 0, lastFrameT = 0;
+    let moved = 1, settled = 0, nap = 0, lastFrameT = 0, lastK = 1;
 
     // As in the original, each spider owns its own dot field.
     /** @param {number} index */
@@ -199,12 +231,12 @@
           // Same easing as the original, but capped both ways so a far pointer
           // to the left or above cannot make the spider jump.
           // k: frames' worth of time since the last frame (1 at 60 fps), so slow devices keep the pace
-          const step = (w / 100) * k;
-          x += max(-step, min(step, ((fx - x) / 10) * k));
-          y += max(-step, min(step, ((fy - y) / 10) * k));
+          const step = (w / 100) * k, f = 1 - 0.9 ** k; // same pace at 30, 60 or 120 Hz
+          x += max(-step, min(step, (fx - x) * f));
+          y += max(-step, min(step, (fy - y) * f));
         },
         /** Updates the dot field and appends the legs to the current path. */
-        reach(legs) {
+        reach(legs, k = 1) {
           const r = w / rScale;
           bb = [x - r - 2, y - r - 2, x + r + 2, y + r + 2];
           let i = 0;
@@ -214,7 +246,7 @@
             const increasing = len < (w / 10) * (1 - 0.5 * park) && i++ < 8;
             if (increasing) pr *= 1.5;
             pt.r = pr;
-            pt.len = max(0, min(pt.len + (increasing ? 0.1 : -0.1), 1));
+            pt.len = max(0, min(pt.len + (increasing ? 0.1 : -0.1) * k, 1));
             if (!legs) continue;
             if (pt.len) {
               const k = pt.len * pt.len;
@@ -266,18 +298,17 @@
 
     function frame(t, draw = true) {
       if (!spiders.length && !resize()) return;
-      park += ((parkedNow() ? 1 : 0) - park) * (draw && !reduce ? 0.06 : 1);
+      // k = frames' worth of time since the last frame (1 at 60 Hz); every per-frame rate below uses it
+      const k = lastFrameT && t > lastFrameT ? max(0.25, min(4, (t - lastFrameT) / 16.67)) : 1;
+      lastFrameT = t; lastK = k;
+      park += ((parkedNow() ? 1 : 0) - park) * (draw && !reduce ? 1 - 0.94 ** k : 1);
       if (parkedNow()) {
         // past the landing: ignore the pointer, hold the edge spot with a small twitch now and then
         pending = null;
         const now = performance.now();
-        // after a scroll, keep re-measuring for 2 s: scroll reveals move content in after the scroll stops
-        const regut = (gutDirty && now - gutAt > 150) || (now < gutBurst && now - gutAt > 300) || now > twitchAt;
-        if (regut) measureSpots();
-        if (now > twitchAt || regut) {
-          if (now > twitchAt) twitchAt = now + 1400 + random() * 1800;
-          spiders.forEach((s, i) => { const p = twitch(i); s.follow(p.x, p.y); });
-        }
+        // while the page scrolls, re-read the gutter from the cached rects (no layout reads)
+        if (gutDirty && now - gutAt > 100) { measureSpots(false); retarget(); }
+        if (now > twitchAt) { twitchAt = now + 1400 + random() * 1800; rollJit(); retarget(); }
       } else if (pending) {
         // Map to the host here, once per frame, rather than reading layout on
         // every pointer event. The host is the whole viewport, so nothing is clipped.
@@ -287,17 +318,15 @@
         pending = null;
       }
       // Idle: no pointer for a while, so pick a fresh spot to wander to.
-      else if (performance.now() - lastInput > IDLE_MS && random() < 0.006) {
+      else if (performance.now() - lastInput > IDLE_MS && random() < 1 - 0.994 ** k) {
         spiders.forEach((s) => s.follow(rnd(w), rnd(h)));
       }
       const legs = draw ? new Path2D() : null;
       const before = spiders.map((s) => s.pos());
-      const k = lastFrameT ? max(1, min(4, (t - lastFrameT) / 16.7)) : 1;
-      lastFrameT = t;
       spiders.forEach((s) => s.move(t / 1000, k));
       moved = spiders.reduce((m, s, i) => { const p = s.pos(); return m + Math.abs(p.x - before[i].x) + Math.abs(p.y - before[i].y); }, 0);
-      separate();
-      spiders.forEach((s) => s.reach(legs));
+      separate(k);
+      spiders.forEach((s) => s.reach(legs, k));
       if (!legs) return;
       const dots = new Path2D();
       spiders.forEach((s) => s.dots(dots));
@@ -311,7 +340,7 @@
 
     // Soft push: if the spiders are closer than MIN_APART, move each a third of
     // the overlap away from the other, so they ease apart over a few frames.
-    function separate() {
+    function separate(k = 1) {
       const [a, b] = spiders;
       if (!a || !b) return;
       const pa = a.pos(), pb = b.pos();
@@ -320,7 +349,8 @@
       const minD = MIN_APART * w;
       if (d >= minD) return;
       if (d < 1e-3) { dx = 1; dy = 0; d = 1; } // exactly on top: push sideways
-      const push = ((minD - d) / (park > 0.02 && park < 0.99 ? 2 : 3)) / d;
+      const keep = park > 0.02 && park < 0.99 ? 0.5 : 2 / 3; // share of the overlap left after one 60 Hz frame
+      const push = ((minD - d) * (1 - keep ** k)) / d;
       a.nudge(-dx * push, -dy * push);
       b.nudge(dx * push, dy * push);
     }
@@ -332,7 +362,8 @@
       frame(t);
       adapt(t);
       // parked and still: sleep until the next twitch instead of redrawing an unchanged frame
-      settled = parkedNow() && park > 0.99 && moved < 0.3 && !gutDirty && performance.now() > gutBurst ? settled + 1 : 0;
+      // still = under 0.3 px per 60 Hz frame for ~8 frames' worth of time, whatever the refresh rate
+      settled = parkedNow() && park > 0.99 && moved / lastK < 0.3 && !gutDirty ? settled + lastK : 0;
       const wait = twitchAt - performance.now();
       if (settled > 8 && wait > 50) { settled = 0; lastT = 0; lastFrameT = 0; nap = setTimeout(() => { nap = 0; schedule(); }, wait); return; }
       schedule();
@@ -360,11 +391,13 @@
     function stop() { if (raf) cancelAnimationFrame(raf); raf = 0; lastT = 0; lastFrameT = 0; slowSum = 0; slowN = 0; }
     function wake() { if (nap) { clearTimeout(nap); nap = 0; } schedule(); }
 
-    function staticFrame() {
-      if (parkedNow()) { park = 1; measureSpots(); spiders.forEach((s, i) => { const p = spot(i); s.place(p.x, p.y); }); }
+    function staticFrame(fresh = true) {
+      if (parkedNow()) { park = 1; measureSpots(fresh); spiders.forEach((s, i) => { const p = spot(i); s.place(p.x, p.y); }); }
       // Let the legs settle (len grows 0.1 per tick), then paint once.
-      for (let i = 0; i < 30; i++) frame(i * 16, false);
-      frame(30 * 16);
+      lastFrameT = 0;
+      for (let i = 0; i < 30; i++) frame(i * 16.67, false);
+      frame(30 * 16.67);
+      lastFrameT = 0;
     }
 
     function toLocal(cx, cy) {
@@ -375,21 +408,36 @@
     const onPointer = (e) => toLocal(e.clientX, e.clientY);
     const onTouch = (e) => { const t = e.touches[0]; if (t) toLocal(t.clientX, t.clientY); };
     const onVisibility = () => (document.hidden ? stop() : schedule());
-    let scrollT = 0, settleT = 0, settleT2 = 0;
+    /* Re-reading the rects (a forced layout) happens only when the page is still: once after a scroll
+       stops, and after content changes (reveals, the lab opening in place, a new inspector case), with a
+       second pass once their transitions have finished. Never on idle twitches. */
+    let scrollT = 0, refT = 0, refT2 = 0, lastScrollAt = 0, lastScrollY = scrollY;
+    // the page is still: no scroll event for 400 ms and none pending (the position has not moved since the last one)
+    const scrolling = () => performance.now() - lastScrollAt < 400 || scrollY !== lastScrollY;
+    function apply() {
+      if (destroyed || !parkedNow()) return;
+      rectsDirty = true; measureSpots();
+      if (reduce) staticFrame(); else { retarget(); wake(); }
+      // the list rebuild is rate-limited to once a second: if it was skipped, come back for it
+      if (listDirty && !refT) refT = setTimeout(refresh1, max(60, listAt + 1050 - performance.now()));
+    }
+    function refresh1() { refT = 0; if (scrolling()) { refT = setTimeout(refresh1, 250); return; } apply(); }
+    function refresh2() { refT2 = 0; if (scrolling()) { refT2 = setTimeout(refresh2, 250); return; } apply(); }
+    function settleSoon() {
+      if (destroyed || !parkedNow()) return;
+      if (!refT) refT = setTimeout(refresh1, 350);
+      if (!refT2) refT2 = setTimeout(refresh2, 1300);
+    }
     const onScroll = () => {
+      lastScrollAt = performance.now(); lastScrollY = scrollY;
       if (!parkedNow()) return;
-      gutDirty = true; gutBurst = performance.now() + 2000;
+      gutDirty = true;
+      settleSoon();
       if (!reduce) wake();
-      else {
-        // no animation loop here: paint after the scroll, and again once scroll reveals have settled
-        // each paint only if still reduced and parked (the reader may have scrolled back or changed the setting)
-        const paint = () => { if (reduce && parkedNow() && !destroyed) staticFrame(); };
-        clearTimeout(scrollT); scrollT = setTimeout(() => { scrollT = 0; paint(); }, 120);
-        clearTimeout(settleT); settleT = setTimeout(paint, 1200);
-        clearTimeout(settleT2); settleT2 = setTimeout(paint, 2200);
-      }
+      // reduced motion has no loop: repaint from the cached rects shortly after the scroll
+      else if (!scrollT) scrollT = setTimeout(() => { scrollT = 0; if (reduce && parkedNow() && !destroyed) staticFrame(false); }, 120);
     };
-    const onResize = () => { if (resize()) { gutDirty = true; if (reduce) staticFrame(); else wake(); } };
+    const onResize = () => { if (resize()) { listDirty = true; listAt = -Infinity; rectsDirty = true; gutDirty = true; if (reduce) staticFrame(); else wake(); } };
     const onMotionPref = () => {
       reduce = motionQuery.matches;
       if (reduce) { stop(); staticFrame(); } else schedule();
@@ -430,10 +478,37 @@
     const mo = new MutationObserver(() => {
       readInk();
       const p = parkedNow();
-      if (p !== wasParked) { wasParked = p; twitchAt = 0; if (p) { chooseSides(); measureSpots(); gutBurst = performance.now() + 2000; } else spiders.forEach((s) => s.follow(w * 0.5, h * 0.45)); if (!reduce) wake(); }
+      if (p !== wasParked) {
+        wasParked = p; twitchAt = 0;
+        if (p) { chooseSides(); rectsDirty = true; measureSpots(); rollJit(); retarget(); settleSoon(); }
+        else spiders.forEach((s) => s.follow(w * 0.5, h * 0.45));
+        if (!reduce) wake();
+      }
       if (reduce) staticFrame(); else wake();
     });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+    // Content changes invalidate the cached boxes (list and rects). Acted on when the page is still (settleSoon).
+    const cmo = new MutationObserver((recs) => {
+      for (const m of recs) {
+        if (m.target === host || host.contains(m.target)) continue; // (text nodes report their own target)
+        listDirty = true; rectsDirty = true; // a class or style change can show or hide a whole subtree
+      }
+      settleSoon();
+    });
+    for (const el of [document.getElementById("main"), document.querySelector("footer.outer")]) {
+      if (el) cmo.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open"] });
+    }
+    // Reflow with no mutation: a font swap, an image or chart getting its size (the content box resizes).
+    // (the list too: a reflow can make a box scrollable, which changes how it is counted)
+    const reflow = () => { listDirty = true; rectsDirty = true; settleSoon(); };
+    const cro = "ResizeObserver" in window ? new ResizeObserver(reflow) : null;
+    if (cro) for (const el of [document.getElementById("main"), document.querySelector("footer.outer")]) if (el) cro.observe(el);
+    const onLoadCap = (e) => { if (e.target !== document && e.target !== window) reflow(); };
+    document.addEventListener("load", onLoadCap, true);
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", reflow);
+    // Scrolling inside a container (the tour rail, a code box, a table on a phone) moves its children.
+    const onInnerScroll = (e) => { if (e.target === document || !parkedNow()) return; lastScrollAt = performance.now(); listDirty = true; rectsDirty = true; settleSoon(); };
+    document.addEventListener("scroll", onInnerScroll, { capture: true, passive: true });
 
     if (reduce) staticFrame(); else schedule();
 
@@ -459,7 +534,12 @@
         window.removeEventListener("touchmove", onTouch);
         document.removeEventListener("visibilitychange", onVisibility);
         window.removeEventListener("scroll", onScroll);
-        clearTimeout(scrollT); clearTimeout(settleT); clearTimeout(settleT2);
+        clearTimeout(scrollT); clearTimeout(refT); clearTimeout(refT2);
+        cmo.disconnect();
+        if (cro) cro.disconnect();
+        document.removeEventListener("load", onLoadCap, true);
+        if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener("loadingdone", reflow);
+        document.removeEventListener("scroll", onInnerScroll, { capture: true });
         if (ro) ro.disconnect();
         if (io) io.disconnect();
         mo.disconnect();
